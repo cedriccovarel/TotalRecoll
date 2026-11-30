@@ -1,6 +1,7 @@
-import {REL_ORDER,REL_LABEL,relKey,recoll,opsFromSession,opsFromBuildingRows,CONTRACT_COL,OPE_COL,STATUS_COL,BUILDING_COL,KINDS,TECH_LABELS,targetColumn,empty,anruIndex,ANRU_COL,ANRU_QP_COL,confortOf,oddValue,COLUMN_KEY,sortRowIndexes,ZONES,zoneOfDep,depOfRow,confortStats,SYSTEMS,DH_ZT,DH_ZNT,publishTable,researchFromSession,mergeResearch,researchRows,researchStats,NO_REF} from './recoll.js?v=27';
-import {withGeoFixes,geoFixKey,geoFixFromFeature,patchSessionOperation,patchSessionProject,anruOf} from './recoll.js?v=27';
-import {verificationItems,verifiedSearch,verificationProgress,highlightRanges,effectiveDecisions,controlItems,CTRL_LABEL} from './recoll.js?v=27';
+import {REL_ORDER,REL_LABEL,relKey,recoll,opsFromSession,opsFromBuildingRows,CONTRACT_COL,OPE_COL,STATUS_COL,BUILDING_COL,KINDS,TECH_LABELS,targetColumn,empty,anruIndex,ANRU_COL,ANRU_QP_COL,confortOf,oddValue,COLUMN_KEY,sortRowIndexes,ZONES,zoneOfDep,depOfRow,confortStats,SYSTEMS,DH_ZT,DH_ZNT,publishTable,researchFromSession,mergeResearch,researchRows,researchStats,NO_REF} from './recoll.js?v=28';
+import {withGeoFixes,geoFixKey,geoFixFromFeature,patchSessionOperation,patchSessionProject,anruOf} from './recoll.js?v=28';
+import {sendChunks} from './recoll.js?v=28';
+import {verificationItems,verifiedSearch,verificationProgress,highlightRanges,effectiveDecisions,controlItems,CTRL_LABEL} from './recoll.js?v=28';
 
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -614,7 +615,7 @@ window.addEventListener('message',e=>{
 // « Envoyer à l'Observatoire » : une valeur ExtracTerre sous le niveau choisi n'est pas publiée (la valeur Salesforce
 // d'origine est remise si ExtracTerre l'avait remplacée). La clé reste en mémoire de l'onglet, jamais enregistrée.
 const OBS_SOURCE_KEY='prestaterre-v29-connected-source', PUB_CHUNK=300;
-let pubBridge=null, pubPopup=false, pubStage='';
+let pubBridge=null, pubPopup=false, pubStage='', pubResume=null; // pubResume : {id,url,total,cols,offset} d'une publication interrompue pendant l'envoi
 function openPublish(){
   const r=state.result; if(!r){ toast('Charge d’abord Tous contrats.','error'); return; }
   let url=''; try{ url=JSON.parse(localStorage.getItem(OBS_SOURCE_KEY)||'null')?.url||''; }catch{}
@@ -637,20 +638,29 @@ async function runPublish(e){
   try{
     // Fenêtre Google ouverte pendant le clic si l'iframe a déjà échoué (autorisation Google à valider).
     if(pubPopup) pubBridge.preparePopup(url);
-    pubStage='begin'; setPub('Connexion au script…');
-    const b=await pubBridge.request(url,{mode:'publishbegin',headers:t.header,total:t.rows.length},120000);
-    for(let o=0;o<t.rows.length;o+=PUB_CHUNK){
-      setPub(`Envoi des lignes ${(o+1).toLocaleString('fr-FR')} à ${Math.min(o+PUB_CHUNK,t.rows.length).toLocaleString('fr-FR')} sur ${t.rows.length.toLocaleString('fr-FR')}…`);
-      await pubBridge.request(url,{mode:'publishchunk',id:b.id,offset:o,rows:t.rows.slice(o,o+PUB_CHUNK)},180000);
-    }
+    // Reprise d'une publication interrompue (même script, même tableau) : on repart de la dernière ligne reçue par le script.
+    const sameTable=pubResume&&pubResume.url===url&&pubResume.total===t.rows.length&&pubResume.cols===t.header.length;
+    let b, o=0;
+    if(sameTable){ b={id:pubResume.id}; o=pubResume.offset; setPub(`Reprise de la publication à la ligne ${(o+1).toLocaleString('fr-FR')}…`); }
+    else { pubStage='begin'; setPub('Connexion au script…'); b=await pubBridge.request(url,{mode:'publishbegin',headers:t.header,total:t.rows.length},120000); }
+    pubResume={id:b.id,url,total:t.rows.length,cols:t.header.length,offset:o};
+    pubStage='chunks'; const start0=o;
+    // Paquets à délai long (5 min), nouvel essai automatique (paquets plus petits), resynchronisation sur la ligne attendue par le script.
+    const t0=Date.now();
+    try{
+      await sendChunks({rows:t.rows,start:o,chunk:PUB_CHUNK,
+        request:(off,part)=>pubBridge.request(url,{mode:'publishchunk',id:b.id,offset:off,rows:part},300000).then(r=>{pubResume.offset=off+part.length;return r;}),
+        onStatus:({offset,count,total,attempt})=>{pubResume.offset=offset;setPub(attempt?`Le script tarde à répondre : nouvel essai (${attempt+1}/4) des lignes ${(offset+1).toLocaleString('fr-FR')} à ${(offset+count).toLocaleString('fr-FR')} (paquets de ${count})…`:`Envoi des lignes ${(offset+1).toLocaleString('fr-FR')} à ${(offset+count).toLocaleString('fr-FR')} sur ${total.toLocaleString('fr-FR')}…${offset>start0?` (${Math.round((Date.now()-t0)/1000)} s)`:''}`);}});
+    }catch(err){ if(err&&err.offset!=null)pubResume.offset=err.offset; throw err; }
     pubStage='commit'; setPub('Remplacement de l’onglet OPERATIONS (sauvegarde de l’ancien contenu)…');
     const c=await pubBridge.request(url,{mode:'publishcommit',id:b.id},360000);
     setPub(`Publié : ${Number(c.rows).toLocaleString('fr-FR')} lignes × ${c.columns} colonnes. Ancien contenu (${Number(c.backupRows).toLocaleString('fr-FR')} lignes) dans ${c.backupSheet}. Recharge l’Observatoire pour voir les nouvelles données.`,'ok');
-    toast('Observatoire publié.','success'); pubPopup=false;
+    toast('Observatoire publié.','success'); pubPopup=false; pubResume=null;
   }catch(err){
     const auth=err&&err.authError;
     if(!auth&&!pubPopup&&/ne répond pas|indisponible/i.test(String(err?.message||''))){ pubPopup=true; setPub('Le script ne répond pas dans la page : clique à nouveau sur « Publier », une fenêtre Google s’ouvrira (valide l’autorisation si Google la demande).','err'); }
-    else setPub((auth?'Accès refusé : ':'Publication interrompue : ')+(err?.message||err)+(auth?'':pubStage==='commit'?' — vérifie l’onglet OPERATIONS : son ancien contenu est dans OPERATIONS_SAUVEGARDE.':' — OPERATIONS n’a pas été modifié.'),'err');
+    else setPub((auth?'Accès refusé : ':'Publication interrompue : ')+(err?.message||err)+(auth?'':pubStage==='commit'?' — vérifie l’onglet OPERATIONS : son ancien contenu est dans OPERATIONS_SAUVEGARDE.':` — OPERATIONS n’a pas été modifié.${pubResume?` Clique à nouveau sur « Publier » pour reprendre à la ligne ${(pubResume.offset+1).toLocaleString('fr-FR')}.`:''}`),'err');
+    if(pubStage==='commit'||/inconnue ou expiree|introuvable/i.test(String(err?.message||'')))pubResume=null;
     if(auth){ pubBridge.clearKey(); $('pubKey').value=''; }
   }finally{ $('pubGo').disabled=false; try{ pubBridge.closePopupSoon(800); }catch{} }
 }

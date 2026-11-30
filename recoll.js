@@ -529,3 +529,27 @@ export function patchSessionProject(p,byBuilding,at=new Date().toISOString()){
     p.manualValues[k]=v; p.manualSources[k]={docId:'',fileName:GEO_FIX_SOURCE,page:'',excerpt:f.label||'',method:'manual:totalrecoll-geocode',provenanceNote:`Adresse saisie dans TotalRecoll le ${at.slice(0,10)}, géolocalisée par l’IGN`}; }
   return p;
 }
+
+/* ---------- Publication : envoi des lignes par paquets, tolérant aux lenteurs d'Apps Script ----------
+ * request(offset, rows) envoie un paquet ; en cas d'échec : jusqu'à 4 essais, paquets divisés par 2 (75 lignes au moins) ;
+ * si le script répond « Bloc hors sequence (attendu a partir de la ligne N) », il avait déjà écrit le paquet : reprise à N.
+ * Une erreur définitive (accès, publication inconnue, bloc invalide) est remontée telle quelle ; sinon l'erreur porte .offset. */
+export async function sendChunks({ rows, start = 0, chunk = 300, request, onStatus = () => {} }) {
+  let o = start, size = chunk;
+  while (o < rows.length) {
+    let done = false, lastErr = null;
+    for (let attempt = 0; attempt < 4 && !done; attempt++) {
+      const n = Math.min(size, rows.length - o);
+      onStatus({ offset: o, count: n, total: rows.length, attempt });
+      try { await request(o, rows.slice(o, o + n)); o += n; done = true; }
+      catch (err) {
+        lastErr = err; const m = /attendu a partir de la ligne (\d+)/i.exec(String(err?.message || ''));
+        if (m && Number(m[1]) >= o) { o = Number(m[1]); done = true; break; }
+        if (err?.authError || /inconnue ou expiree|introuvable|invalide/i.test(String(err?.message || ''))) throw err;
+        size = Math.max(75, Math.floor(size / 2));
+      }
+    }
+    if (!done) { if (lastErr && typeof lastErr === 'object') lastErr.offset = o; throw lastErr; }
+  }
+  return o;
+}
