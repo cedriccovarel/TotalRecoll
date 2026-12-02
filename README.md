@@ -48,3 +48,13 @@ critère ou montrent la même phrase (ex. 44.2 des fenêtres et du hall) : elles
 navigateur (bouton « Tout effacer » pour recommencer ; celles prises avant les règles du 18/11 — Non = contraire, Sans objet = nul —
 ont été effacées) et s'exportent / s'importent en fichier JSON (sauvegarde, partage). Le contexte des preuves vient des sessions
 exportées par ExtracTerre 3.0.4 ou plus récent.
+
+## Contrôle des chiffres (page `controle/`)
+
+Contrôle chaque chiffre d’une présentation Google Slides (export Obslide repris) en le recalculant sur « Tous contrats ».
+
+- Entrées : « Tous contrats » (.xlsx, .xls Salesforce, .csv / .tsv), lu dans le navigateur ; la présentation, lue par un pont Apps Script (`controle/Code_Controle_Slides.gs`, manifeste `controle/appsscript.json`, lecture seule des présentations, clé `TR_SLIDES_KEY`, site autorisé `TR_ALLOWED_ORIGINS`). Le code et la procédure d’installation sont affichés dans la page (« Procédure et code du script »).
+- Périmètre : Obslide (≥ V29.35) imprime en bas de chaque slide reliée aux données la ligne « Périmètre · Source · données du · dernière date observée · Année (création) · Référentiel · Mentions · Maître d’ouvrage · Statut · N opérations · panel EMPREINTE ». Le contrôle ne garde que les opérations créées jusqu’à la dernière date observée, applique les filtres et compare l’empreinte (même calcul qu’Obslide) : panel identique, ou modifié (dossiers mis à jour depuis l’export → chiffres « à confirmer »). Sans ligne, le périmètre est déduit des textes de la slide (référentiel, nature, année).
+- Recalcul indépendant d’Obslide : opérations = code interne, sinon n° de contrat ; mentions = « Opération: Mentions » + colonnes « Mention … » à Oui ; performances = « Opération: Performance » + colonnes « Niveau … ». Chaque chiffre est relié à son libellé (même ligne, sous-ligne, en-tête, année) et recalculé : opérations, logements, bâtiments, contrats, surface, clients, parts (panel, champ renseigné, occurrences), taux d’annulation (statut du contrat), moyennes et médianes techniques.
+- Verdicts : Vrai (une définition retrouve le chiffre à l’arrondi affiché) ; Faux (libellé reconnu, au moins 2 autres chiffres de la même colonne suivent une même définition, celui-ci s’en écarte : la bonne valeur est donnée) ; À confirmer (panel modifié, ou définition non reconnue à moins de 25 %) ; Non déduit (légendes, rangs, évolutions, zéros sans définition principale). Export .xlsx (Synthèse, Chiffres).
+- Tests : `node test_controle.mjs` (données fictives).

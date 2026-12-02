@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Contrôle des chiffres — TotalRecoll</title>
+<link rel="icon" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="controle.css?v=1.0.0">
+</head>
+<body>
+<header class="top">
+  <img src="../assets/prestaterre_logo_green.png" alt="Prestaterre Certifications" class="logo">
+  <div class="top-title">
+    <h1>Contrôle des chiffres d’une présentation</h1>
+    <p>Chaque chiffre d’une présentation Google Slides (export Obslide repris) est recalculé sur « Tous contrats », dans le périmètre de sa slide.</p>
+  </div>
+  <div class="top-actions">
+    <a class="btn ghost" href="../">Retour à TotalRecoll</a>
+  </div>
+</header>
+
+<main class="stage">
+  <aside class="panel" aria-label="Préparation">
+    <ol class="steps">
+      <li class="step" id="stepData">
+        <h2>Données de référence</h2>
+        <p class="hint">Export « Tous contrats » (Suivi) de Salesforce : .xlsx, .xls ou .csv. Lu dans ce navigateur, jamais envoyé.</p>
+        <label class="drop" id="dropSf" tabindex="0">
+          <input type="file" id="fileSf" accept=".xlsx,.xls,.csv,.tsv" hidden>
+          <span id="sfLabel">Déposer le fichier ou cliquer pour le choisir</span>
+        </label>
+        <p class="status" id="sfStatus" aria-live="polite"></p>
+      </li>
+      <li class="step" id="stepBridge">
+        <h2>Pont Google Slides</h2>
+        <p class="hint">Script Apps Script qui lit la présentation pour TotalRecoll. <button type="button" class="link" id="openProc">Procédure et code du script</button></p>
+        <label class="field">Adresse de l’application Web (…/exec)
+          <input type="url" id="bridgeUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">Clé d’accès <span class="muted">(gardée en mémoire le temps de la page)</span>
+          <input type="password" id="bridgeKey" autocomplete="off" spellcheck="false">
+        </label>
+      </li>
+      <li class="step" id="stepPres">
+        <h2>Présentation à contrôler</h2>
+        <label class="field">Adresse de la présentation Google Slides
+          <input type="url" id="presUrl" placeholder="https://docs.google.com/presentation/d/…/edit" autocomplete="off" spellcheck="false">
+        </label>
+        <button type="button" class="btn" id="run" disabled>Contrôler les chiffres</button>
+        <p class="status" id="runStatus" aria-live="polite"></p>
+      </li>
+    </ol>
+    <details class="howto">
+      <summary>Comment le contrôle décide</summary>
+      <ul>
+        <li><b>Périmètre.</b> Obslide imprime en bas de chaque slide la ligne « Périmètre · … » : source, date des données, dernière date observée, filtres, effectif et empreinte du panel. Le contrôle la relit, ne garde que les opérations créées jusqu’à la dernière date observée et compare l’empreinte : même empreinte = même panel. Sans cette ligne, le périmètre est déduit des textes de la slide (référentiel, nature, année cités).</li>
+        <li><b>Recalcul indépendant.</b> Les opérations sont reconstruites depuis « Tous contrats » (code interne, sinon n° de contrat) ; chaque chiffre est recalculé d’après son libellé (référentiel, région, MOA, mention, performance, année…) et son unité (opérations, logements, bâtiments, contrats, %, clients).</li>
+        <li><b>Vrai</b> : une définition retrouve exactement le chiffre (à l’arrondi affiché). <b>Faux</b> : le libellé est reconnu, les autres chiffres de la même colonne suivent une définition, et celui-ci s’en écarte ; la bonne valeur est donnée. <b>À confirmer</b> : panel modifié depuis l’export (dossiers mis à jour), ou définition de la slide non reconnue ; la valeur la plus proche est donnée. <b>Non déduit</b> : pas de libellé exploitable (légendes, évolutions, rangs).</li>
+      </ul>
+    </details>
+  </aside>
+
+  <section class="report" id="report" aria-live="polite">
+    <div class="empty" id="empty">
+      <h2>Aucun contrôle pour l’instant</h2>
+      <p>Charge « Tous contrats », renseigne le pont et l’adresse de la présentation, puis lance le contrôle.</p>
+    </div>
+    <div id="result" hidden>
+      <div class="result-head">
+        <div>
+          <h2 id="presTitle"></h2>
+          <p class="muted" id="presMeta"></p>
+        </div>
+        <button type="button" class="btn ghost" id="exportXlsx">Exporter le rapport (.xlsx)</button>
+      </div>
+      <div class="tally" id="tally"></div>
+      <div class="filters" role="group" aria-label="Afficher">
+        <button type="button" class="chip" data-show="problems" aria-pressed="true">Faux et à confirmer</button>
+        <button type="button" class="chip" data-show="all" aria-pressed="false">Tous les chiffres</button>
+      </div>
+      <div id="slides"></div>
+    </div>
+  </section>
+</main>
+
+<dialog class="proc" id="procDlg" aria-labelledby="procTitle">
+  <div class="proc-head">
+    <h2 id="procTitle">Pont Google Slides : installation</h2>
+    <button type="button" class="btn ghost small" id="closeProc">Fermer</button>
+  </div>
+  <ol class="proc-steps">
+    <li>Ouvrir <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> avec le compte Google qui a accès aux présentations, et créer un projet nommé « TotalRecoll — contrôle Slides ».</li>
+    <li>Remplacer le contenu de <code>Code.gs</code> par le code ci-dessous (bouton « Copier le code »).</li>
+    <li>Paramètres du projet (roue dentée) → cocher « Afficher le fichier manifeste appsscript.json » ; remplacer son contenu par le manifeste ci-dessous. Il limite l’accès aux présentations à la <b>lecture seule</b>.</li>
+    <li>Dans l’éditeur, choisir la fonction <code>configurer</code> puis <b>Exécuter</b> ; accepter l’autorisation Google. Le journal affiche la <b>clé d’accès</b> à coller dans TotalRecoll. Le site autorisé par défaut est <code>https://cedriccovarel.github.io</code> (propriété <code>TR_ALLOWED_ORIGINS</code>, origine seule, sans chemin).</li>
+    <li><b>Déployer → Nouveau déploiement</b> → type « Application Web » ; Exécuter en tant que : <b>Moi</b> ; Accès : <b>Moi uniquement</b>. Copier l’adresse qui finit par <code>/exec</code> dans TotalRecoll.</li>
+    <li>À chaque modification du code : <b>Déployer → Gérer les déploiements → Modifier → Nouvelle version</b> (l’adresse ne change pas).</li>
+  </ol>
+  <p class="muted">Au premier contrôle, une petite fenêtre Google s’ouvre : c’est le pont. Si Google demande une autorisation, la valider dans cette fenêtre. Le script lit uniquement la présentation demandée (textes, tableaux, positions, notes) ; il n’écrit rien et ne garde rien.</p>
+  <div class="code-head"><h3>Code.gs</h3><button type="button" class="btn small" data-copy="gsCode">Copier le code</button></div>
+  <pre class="code" id="gsCode">Chargement…</pre>
+  <div class="code-head"><h3>appsscript.json</h3><button type="button" class="btn small" data-copy="manifest">Copier le manifeste</button></div>
+  <pre class="code" id="manifest">Chargement…</pre>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="../newosb-bridge.js?v=6.66.0"></script>
+<script type="module" src="controle.js?v=1.0.0"></script>
+</body>
+</html>
