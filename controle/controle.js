@@ -59,15 +59,16 @@ function askTotalRecoll() {
   try { channel?.postMessage({ type: 'TR_CONTROLE_READY' }); } catch {}
   try { window.opener?.postMessage({ type: 'TR_CONTROLE_READY' }, location.origin); } catch {}
 }
-if (new URLSearchParams(location.search).get('depuis') === 'totalrecoll') {
-  $('sfLabel').textContent = 'En attente du tableau compilé de TotalRecoll…';
-  askTotalRecoll();
-  setTimeout(() => { if (tableReceived || state.ops) return;
-    $('sfLabel').textContent = 'Déposer le fichier ou cliquer pour le choisir';
-    $('sfStatus').innerHTML = 'Aucun tableau reçu de TotalRecoll. Recharger l’onglet TotalRecoll (⌘⇧R), refaire le recollement, puis cliquer à nouveau sur « Contrôler une présentation ». <button type="button" class="link" id="askAgain">Redemander le tableau</button>';
-    $('askAgain')?.addEventListener('click', () => { $('sfStatus').textContent = 'Demande envoyée à TotalRecoll…'; askTotalRecoll(); });
-  }, 4000);
-} else askTotalRecoll();
+const fromTR = new URLSearchParams(location.search).get('depuis') === 'totalrecoll';
+if (fromTR) $('sfLabel').textContent = 'En attente du tableau compilé de TotalRecoll…';
+askTotalRecoll();
+// Sans réponse : explication et bouton pour redemander (quelle que soit la façon dont la page a été ouverte).
+setTimeout(() => { if (tableReceived || state.ops) return;
+  $('sfLabel').textContent = 'Déposer le fichier ou cliquer pour le choisir';
+  $('sfStatus').innerHTML = 'Aucun tableau reçu de TotalRecoll. Dans l’onglet TotalRecoll (rechargé avec ⌘⇧R), faire le recollement, puis cliquer sur « Contrôler une présentation ». <button type="button" class="link" id="askAgain">Redemander le tableau</button>';
+  $('askAgain')?.addEventListener('click', () => { $('sfStatus').textContent = 'Demande envoyée à TotalRecoll…'; askTotalRecoll();
+    setTimeout(() => { if (!tableReceived && !state.ops) $('sfStatus').textContent = 'Toujours rien : aucun onglet TotalRecoll ouvert avec un recollement fait (même navigateur, même site).'; }, 3000); });
+}, 4000);
 function finishSf(file, rows) {
   try {
     const ops = buildOperations(rows);

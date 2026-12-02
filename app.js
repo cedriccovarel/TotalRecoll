@@ -724,18 +724,23 @@ $('xlsxBtn').addEventListener('click',exportXlsx);
 // Contrôle des chiffres : la page controle/ reçoit le tableau compilé (mêmes valeurs que la publication dans l'Observatoire)
 // par un canal entre onglets du même site (BroadcastChannel) ; rien n'est enregistré ni envoyé à un serveur.
 const ctlChannel=('BroadcastChannel' in window)?new BroadcastChannel('totalrecoll-controle'):null;
-let ctlData=null;
-$('ctlBtn').addEventListener('click',()=>{
-  if(!state.result) return;
-  if(!ctlChannel){ alert('Navigateur trop ancien pour transmettre le tableau : déposer le fichier dans la page de contrôle.'); return; }
+// Tableau compilé courant (recalculé à chaque demande : il suit le recollement et le niveau de fiabilité choisis).
+function ctlPayload(){
+  if(!state.result) return null;
   const t=publishTable(state.result,minRel());
-  ctlData={type:'TR_CONTROLE_DATA',header:t.header,rows:t.rows,label:[state.sfName,...state.et.map(e=>e.name)].filter(Boolean).join(' + '),sessions:state.et.length,level:$('relMin')?.selectedOptions?.[0]?.textContent||'',sentAt:new Date().toISOString()};
-  ctlChannel.postMessage(ctlData);                     // page de contrôle déjà ouverte : mise à jour
+  return {type:'TR_CONTROLE_DATA',header:t.header,rows:t.rows,label:[state.sfName,...state.et.map(e=>e.name)].filter(Boolean).join(' + '),sessions:state.et.length,level:$('relMin')?.selectedOptions?.[0]?.textContent||'',sentAt:new Date().toISOString()};
+}
+// Bouton de la barre d'export et lien « Contrôle des chiffres » du bandeau : même action.
+function openControle(ev){
+  ev?.preventDefault?.();
+  const d=ctlPayload(); if(d&&ctlChannel) ctlChannel.postMessage(d);   // page de contrôle déjà ouverte : mise à jour
   window.open('controle/?depuis=totalrecoll','totalrecoll_controle');
-});
-ctlChannel?.addEventListener('message',e=>{ if(e.data?.type==='TR_CONTROLE_READY'&&ctlData) ctlChannel.postMessage(ctlData); });
-// Page de contrôle ouverte par ce bouton : elle peut aussi demander par message de fenêtre (même site uniquement).
-window.addEventListener('message',e=>{ if(e.origin===location.origin&&e.data?.type==='TR_CONTROLE_READY'&&ctlData&&e.source) e.source.postMessage(ctlData,location.origin); });
+}
+$('ctlBtn').addEventListener('click',openControle);
+document.querySelector('.top a[href="controle/"]')?.addEventListener('click',openControle);
+// Toute page de contrôle qui demande le tableau le reçoit dès qu'un recollement est fait (canal entre onglets ou fenêtre).
+ctlChannel?.addEventListener('message',e=>{ if(e.data?.type==='TR_CONTROLE_READY'){ const d=ctlPayload(); if(d) ctlChannel.postMessage(d); } });
+window.addEventListener('message',e=>{ if(e.origin===location.origin&&e.data?.type==='TR_CONTROLE_READY'&&e.source){ const d=ctlPayload(); if(d) e.source.postMessage(d,location.origin); } });
 $('obsBtn').addEventListener('click',sendToObservatoire);
 { const sel=$('relMin'); if(sel){ sel.value=minRel(); sel.addEventListener('change',()=>{ try{ localStorage.setItem('totalrecoll.minRel',sel.value); }catch{} }); } }
 $('copyBtn').addEventListener('click',()=>copyForSheets().catch(e=>toast('Copie impossible : '+e.message,'error')));
