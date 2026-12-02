@@ -1,5 +1,5 @@
 // TotalRecoll — page « Contrôle des chiffres » : Tous contrats (local) + présentation lue par le pont Google Slides.
-import { rowsFromAoa, buildOperations, controlPresentation, VERDICTS, dayText } from './controle-core.js?v=1.0.0';
+import { rowsFromAoa, buildOperations, controlPresentation, VERDICTS, dayText } from './controle-core.js?v=1.1.0';
 
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -36,6 +36,22 @@ async function loadSf(file) {
     finishSf(file, rowsFromAoa(sheetAoa(book.Sheets[name])));
   } catch (e) { state.ops = null; $('sfStatus').textContent = 'Fichier non lu : ' + (e.message || e); $('stepData').classList.remove('done'); ready(); }
 }
+// Tableau compilé envoyé par TotalRecoll (Tous contrats + ExtracTerre, mêmes valeurs que la publication dans l'Observatoire).
+const channel = ('BroadcastChannel' in window) ? new BroadcastChannel('totalrecoll-controle') : null;
+channel?.addEventListener('message', e => {
+  if (e.data?.type !== 'TR_CONTROLE_DATA') return;
+  const d = e.data;
+  try {
+    finishSf({ name: d.label || 'TotalRecoll' }, rowsFromAoa([d.header, ...d.rows]));
+    if (state.ops) { state.sfName = 'Tableau compilé TotalRecoll (' + (d.label || '') + ')';
+      $('sfLabel').textContent = 'Tableau compilé reçu de TotalRecoll';
+      $('sfStatus').innerHTML += `<br>Source : ${esc(d.label || '')}${d.sessions ? ` · ${d.sessions} session${d.sessions > 1 ? 's' : ''} ExtracTerre` : ''}${d.level ? ` · valeurs ExtracTerre ${esc(d.level)}` : ''} · reçu à ${new Date(d.sentAt).toLocaleTimeString('fr-FR')}`;
+      // Nouveau tableau reçu après un contrôle : la même présentation est recontrôlée aussitôt.
+      if (state.lastPres) { rerun(); } }
+  } catch (err) { $('sfStatus').textContent = 'Tableau TotalRecoll illisible : ' + (err.message || err); }
+});
+// Demande le tableau à un onglet TotalRecoll ouvert (il répond s'il a un tableau compilé).
+if (channel) { if (new URLSearchParams(location.search).get('depuis') === 'totalrecoll') $('sfLabel').textContent = 'En attente du tableau compilé de TotalRecoll…'; channel.postMessage({ type: 'TR_CONTROLE_READY' }); }
 function finishSf(file, rows) {
   try {
     const ops = buildOperations(rows);
@@ -77,15 +93,19 @@ $('run').addEventListener('click', async () => {
     bridge.closePopupSoon();
     status.textContent = `Présentation lue (${pres.slides.length} slides). Contrôle des chiffres…`;
     await new Promise(r => setTimeout(r, 30));
-    const t0 = performance.now();
-    state.report = controlPresentation(pres, state.ops);
-    state.report.meta = { url: pres.url, readAt: pres.readAt, sf: state.sfName, ms: Math.round(performance.now() - t0) };
+    state.lastPres = pres; rerun();
     status.textContent = '';
-    render();
   } catch (e) {
     status.textContent = (e.authError ? 'Accès refusé : ' : 'Échec : ') + (e.message || e);
   } finally { ready(); }
 });
+
+function rerun() {
+  const pres = state.lastPres, t0 = performance.now();
+  state.report = controlPresentation(pres, state.ops);
+  state.report.meta = { url: pres.url, readAt: pres.readAt, sf: state.sfName, ms: Math.round(performance.now() - t0) };
+  render();
+}
 
 /* ---------- Procédure ---------- */
 const dlg = $('procDlg');
@@ -148,4 +168,4 @@ $('exportXlsx').addEventListener('click', () => {
 
 ready();
 // Banc de test local uniquement : injecter une présentation sans passer par Google.
-if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) window.__controleQA = { state, run: pres => { state.report = controlPresentation(pres, state.ops); state.report.meta = { url: '', readAt: new Date().toISOString(), sf: state.sfName, ms: 0 }; render(); } };
+if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) window.__controleQA = { state, run: pres => { state.lastPres = { readAt: new Date().toISOString(), ...pres }; rerun(); } };

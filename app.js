@@ -721,6 +721,19 @@ $('allEt').addEventListener('click',()=>bulk('et'));
 $('allSf').addEventListener('click',()=>bulk('sf'));
 $('resetDec').addEventListener('click',()=>{ state.decisions={}; saveDecisions(); run(); });
 $('xlsxBtn').addEventListener('click',exportXlsx);
+// Contrôle des chiffres : la page controle/ reçoit le tableau compilé (mêmes valeurs que la publication dans l'Observatoire)
+// par un canal entre onglets du même site (BroadcastChannel) ; rien n'est enregistré ni envoyé à un serveur.
+const ctlChannel=('BroadcastChannel' in window)?new BroadcastChannel('totalrecoll-controle'):null;
+let ctlData=null;
+$('ctlBtn').addEventListener('click',()=>{
+  if(!state.result) return;
+  if(!ctlChannel){ alert('Navigateur trop ancien pour transmettre le tableau : déposer le fichier dans la page de contrôle.'); return; }
+  const t=publishTable(state.result,minRel());
+  ctlData={type:'TR_CONTROLE_DATA',header:t.header,rows:t.rows,label:[state.sfName,...state.et.map(e=>e.name)].filter(Boolean).join(' + '),sessions:state.et.length,level:$('relMin')?.selectedOptions?.[0]?.textContent||'',sentAt:new Date().toISOString()};
+  ctlChannel.postMessage(ctlData);                     // page de contrôle déjà ouverte : mise à jour
+  window.open('controle/?depuis=totalrecoll','totalrecoll_controle');
+});
+ctlChannel?.addEventListener('message',e=>{ if(e.data?.type==='TR_CONTROLE_READY'&&ctlData) ctlChannel.postMessage(ctlData); });
 $('obsBtn').addEventListener('click',sendToObservatoire);
 { const sel=$('relMin'); if(sel){ sel.value=minRel(); sel.addEventListener('change',()=>{ try{ localStorage.setItem('totalrecoll.minRel',sel.value); }catch{} }); } }
 $('copyBtn').addEventListener('click',()=>copyForSheets().catch(e=>toast('Copie impossible : '+e.message,'error')));

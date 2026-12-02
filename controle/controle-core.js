@@ -21,7 +21,9 @@ export function rowsFromAoa(aoa) {
   const head = aoa[hi].map(c => String(c ?? '').trim());
   const footer = /^(total|sous-total|somme|nombre|informations confidentielles|copyright|confidential)/i;
   return aoa.slice(hi + 1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])))
-    .filter(o => { const v = Object.values(o).map(x => String(x ?? '').trim()).filter(Boolean); return v.length > 1 && !footer.test(v[0]); });
+    // Pied de rapport Salesforce (« Total », nombre de lignes, « Copyright… ») : jugé sans les colonnes ajoutées par TotalRecoll
+    // (« Recollement », ANRU), sinon la ligne de décompte passerait pour une opération dans le tableau compilé.
+    .filter(o => { const v = Object.entries(o).filter(([h]) => !/^(recollement|anru|quartier anru)$/i.test(h)).map(([, x]) => String(x ?? '').trim()).filter(Boolean); return v.length > 1 && !footer.test(v[0]); });
 }
 
 export function parseDay(v) {
