@@ -96,3 +96,7 @@ td .muted{font-size:12px}
   .report{padding:18px 16px 40px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* 1.1.2 — bouton toujours cliquable : il explique ce qui manque */
+.btn.pending{opacity:.6}
+.status.warn{color:#9a6700;font-weight:600}

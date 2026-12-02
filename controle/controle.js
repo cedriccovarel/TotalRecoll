@@ -72,17 +72,32 @@ $('fileSf').addEventListener('change', e => { const f = e.target.files[0]; if (f
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) loadSf(f); });
 
 /* ---------- Pont et lancement ---------- */
-function ready() {
-  const ok = !!(state.ops && $('bridgeUrl').value.trim() && $('bridgeKey').value.trim() && /\/presentation\/d\/|^[\w-]{20,}$/.test($('presUrl').value.trim()));
-  $('run').disabled = !ok;
-  $('stepBridge').classList.toggle('done', !!($('bridgeUrl').value.trim() && $('bridgeKey').value.trim()));
-  $('stepPres').classList.toggle('done', /\/presentation\/d\//.test($('presUrl').value));
+// Ce qui manque encore pour lancer le contrôle (le bouton reste cliquable et l'explique).
+function missing() {
+  const m = [];
+  if (!state.ops) m.push('les données de référence (étape 1 : ouvrir cette page avec le bouton « Contrôler une présentation » de TotalRecoll, ou déposer le fichier Tous contrats)');
+  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[^/]+\/exec/.test($('bridgeUrl').value.trim())) m.push('l’adresse du pont (elle commence par https://script.google.com/ et finit par /exec)');
+  if (!$('bridgeKey').value.trim()) m.push('la clé d’accès du pont');
+  if (!/\/presentation\/d\/[\w-]{20,}|^[\w-]{20,}$/.test($('presUrl').value.trim())) m.push('l’adresse de la présentation (https://docs.google.com/presentation/d/…)');
+  return m;
 }
-['bridgeUrl', 'bridgeKey', 'presUrl'].forEach(id => $(id).addEventListener('input', ready));
+function ready() {
+  const m = missing();
+  $('run').classList.toggle('pending', m.length > 0);
+  $('stepData').classList.toggle('done', !!state.ops);
+  $('stepBridge').classList.toggle('done', !m.some(x => /pont/.test(x)));
+  $('stepPres').classList.toggle('done', !m.some(x => /présentation \(/.test(x)));
+}
+// « input » et « change » : les valeurs remplies automatiquement par le navigateur ne déclenchent pas toujours « input ».
+['bridgeUrl', 'bridgeKey', 'presUrl'].forEach(id => ['input', 'change', 'blur'].forEach(t => $(id).addEventListener(t, ready)));
+setTimeout(ready, 800);
 $('bridgeUrl').addEventListener('change', () => { try { localStorage.setItem(URL_KEY, window.NEWOSB_BRIDGE.splitUrl($('bridgeUrl').value).url); } catch {} });
 
 $('run').addEventListener('click', async () => {
   const url = $('bridgeUrl').value.trim(), status = $('runStatus');
+  const m = missing(); ready();
+  if (m.length) { status.textContent = 'Il manque ' + m.join(' ; ') + '.'; status.classList.add('warn'); return; }
+  status.classList.remove('warn');
   bridge.setKey($('bridgeKey').value);
   // Fenêtre du pont ouverte dans le clic (sinon bloquée par le navigateur) ; Google peut y demander une autorisation.
   const popup = bridge.preparePopup(url);
@@ -97,7 +112,7 @@ $('run').addEventListener('click', async () => {
     status.textContent = '';
   } catch (e) {
     status.textContent = (e.authError ? 'Accès refusé : ' : 'Échec : ') + (e.message || e);
-  } finally { ready(); }
+  } finally { $('run').disabled = false; ready(); }
 });
 
 function rerun() {
