@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Contrôle des chiffres — TotalRecoll</title>
+<title>D’où vient ce chiffre ? — TotalRecoll</title>
 <link rel="icon" href="../assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="controle.css?v=1.1.6">
+<link rel="stylesheet" href="controle.css?v=1.2.0">
 </head>
 <body>
 <header class="top">
   <img src="../assets/prestaterre_logo_green.png" alt="Prestaterre Certifications" class="logo">
   <div class="top-title">
-    <h1>Contrôle des chiffres d’une présentation</h1>
-    <p>Chaque chiffre d’une présentation Google Slides (export Obslide repris) est recalculé sur « Tous contrats », dans le périmètre de sa slide.</p>
+    <h1>D’où vient ce chiffre ?</h1>
+    <p>Pour un chiffre présenté (slide Google Slides ou question rapide) : la source, les filtres et le périmètre qui y mènent, marche par marche, avec les dossiers écartés à chaque étape.</p>
   </div>
   <div class="top-actions">
     <a class="btn ghost" href="../" id="backTR">Retour à TotalRecoll</a>
@@ -54,9 +54,28 @@
         <p class="status" id="runStatus" aria-live="polite"></p>
       </li>
     </ol>
+    <section class="quick" id="quick" aria-labelledby="quickTitle">
+      <h2 id="quickTitle">Question rapide</h2>
+      <p class="hint">Sans présentation : choisir le périmètre annoncé et, si besoin, le chiffre qu’on vous oppose. Plusieurs valeurs : séparées par des virgules.</p>
+      <div class="q-grid">
+        <label class="field">Région<input id="qRegion" list="dlRegion" autocomplete="off"></label>
+        <label class="field">Département<input id="qDepartment" list="dlDepartment" autocomplete="off"></label>
+        <label class="field">Référentiel<input id="qReferential" list="dlReferential" autocomplete="off"></label>
+        <label class="field">Année de création<input id="qYear" inputmode="numeric" placeholder="ex. 2024 ou 2022, 2023" autocomplete="off"></label>
+        <label class="field">Maître d’ouvrage<input id="qMoa" list="dlMoa" autocomplete="off"></label>
+        <label class="field">Groupe MOA<input id="qGroup" list="dlGroup" autocomplete="off"></label>
+        <label class="field">Créées jusqu’au <span class="muted">(facultatif)</span><input id="qLastDay" type="date"></label>
+        <label class="field">Chiffre à expliquer <span class="muted">(facultatif)</span><input id="qValue" inputmode="numeric" placeholder="ex. 98" autocomplete="off"></label>
+      </div>
+      <datalist id="dlRegion"></datalist><datalist id="dlDepartment"></datalist><datalist id="dlReferential"></datalist><datalist id="dlMoa"></datalist><datalist id="dlGroup"></datalist>
+      <button type="button" class="btn" id="qRun">Retracer</button>
+      <p class="status" id="qStatus" aria-live="polite"></p>
+    </section>
     <details class="howto">
-      <summary>Comment le contrôle décide</summary>
+      <summary>Comment la fiche est construite</summary>
       <ul>
+        <li><b>Cascade.</b> Partant de la source (tableau compilé TotalRecoll ou export Salesforce daté), chaque filtre est une marche : filtres de l’Observatoire, filtres de la slide, contrats annulés / abandonnés écartés (règle de l’Observatoire, statut du contrat le plus récent), dossiers créés après la dernière date observée. Chaque marche donne le nombre d’opérations et de contrats, et la liste des dossiers écartés. Une opération = un code interne, sinon un n° de contrat.</li>
+        <li><b>Retrouvé.</b> Chaque chiffre de la slide est rattaché à la marche qui le donne (opérations, contrats ou logements). En complément, le verdict vrai / faux recalcule les chiffres détaillés (par région, mention, référentiel…).</li>
         <li><b>Périmètre.</b> Obslide imprime en bas de chaque slide la ligne « Périmètre · … » : source, date des données, dernière date observée, filtres, effectif et empreinte du panel. Le contrôle la relit, ne garde que les opérations créées jusqu’à la dernière date observée et compare l’empreinte : même empreinte = même panel. Sans cette ligne, le périmètre est déduit des textes de la slide (référentiel, nature, année cités).</li>
         <li><b>Recalcul indépendant.</b> Les opérations sont reconstruites depuis « Tous contrats » (code interne, sinon n° de contrat) ; chaque chiffre est recalculé d’après son libellé (référentiel, région, MOA, mention, performance, année…) et son unité (opérations, logements, bâtiments, contrats, %, clients).</li>
         <li><b>Vrai</b> : une définition retrouve exactement le chiffre (à l’arrondi affiché). <b>Faux</b> : le libellé est reconnu, les autres chiffres de la même colonne suivent une définition, et celui-ci s’en écarte ; la bonne valeur est donnée. <b>À confirmer</b> : panel modifié depuis l’export (dossiers mis à jour), ou définition de la slide non reconnue ; la valeur la plus proche est donnée. <b>Non déduit</b> : pas de libellé exploitable (légendes, évolutions, rangs).</li>
@@ -66,21 +85,22 @@
 
   <section class="report" id="report" aria-live="polite">
     <div class="empty" id="empty">
-      <h2>Aucun contrôle pour l’instant</h2>
-      <p>Charge « Tous contrats », renseigne le pont et l’adresse de la présentation, puis lance le contrôle.</p>
+      <h2>Aucune fiche pour l’instant</h2>
+      <p>Avec les données de référence chargées : une question rapide (à gauche), ou une présentation Google Slides par le pont.</p>
     </div>
+    <div id="quickResult" hidden></div>
     <div id="result" hidden>
       <div class="result-head">
         <div>
           <h2 id="presTitle"></h2>
           <p class="muted" id="presMeta"></p>
         </div>
-        <button type="button" class="btn ghost" id="exportXlsx">Exporter le rapport (.xlsx)</button>
+        <button type="button" class="btn ghost" id="exportXlsx">Exporter les fiches (.xlsx)</button>
       </div>
       <div class="tally" id="tally"></div>
       <div class="filters" role="group" aria-label="Afficher">
-        <button type="button" class="chip" data-show="problems" aria-pressed="true">Faux et à confirmer</button>
-        <button type="button" class="chip" data-show="all" aria-pressed="false">Tous les chiffres</button>
+        <button type="button" class="chip" data-show="all" aria-pressed="true">Tous les chiffres</button>
+        <button type="button" class="chip" data-show="problems" aria-pressed="false">Faux et à confirmer</button>
       </div>
       <div id="slides"></div>
     </div>
@@ -109,6 +129,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="../newosb-bridge.js?v=6.66.0"></script>
-<script type="module" src="controle.js?v=1.1.6"></script>
+<script type="module" src="controle.js?v=1.2.0"></script>
 </body>
 </html>

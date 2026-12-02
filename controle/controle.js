@@ -1,10 +1,11 @@
 // TotalRecoll — page « Contrôle des chiffres » : Tous contrats (local) + présentation lue par le pont Google Slides.
-import { rowsFromAoa, buildOperations, controlPresentation, VERDICTS, dayText } from './controle-core.js?v=1.1.0';
+import { rowsFromAoa, buildOperations, controlPresentation, VERDICTS, dayText, parseDay } from './controle-core.js?v=1.2.0';
+import { cascade, specFromPerimeter, locate, explainNumber, narrative, sourceDate, opLine } from './trace-core.js?v=1.2.0';
 
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const nf = n => Number(n).toLocaleString('fr-FR');
-const state = { ops: null, sfName: '', report: null, show: 'problems' };
+const state = { ops: null, sfName: '', report: null, show: 'all', src: null, quick: null };
 const bridge = window.NEWOSB_BRIDGE.create('slides');
 const URL_KEY = 'totalrecoll.controle.bridgeUrl';
 try { $('bridgeUrl').value = localStorage.getItem(URL_KEY) || ''; } catch {}
@@ -48,6 +49,7 @@ function receiveTable(d) {
   try {
     finishSf({ name: d.label || 'TotalRecoll' }, rowsFromAoa([d.header, ...d.rows]));
     if (state.ops) { state.sfName = 'Tableau compilé TotalRecoll (' + (d.label || '') + ')';
+      const dt = sourceDate(d.label); state.src = { ...state.src, label: `tableau compilé TotalRecoll (${d.label || 'sans nom'})`, date: dt ? `export Salesforce du ${dt}` : `reçu le ${new Date(d.sentAt).toLocaleString('fr-FR')}` };
       $('sfLabel').textContent = 'Tableau compilé reçu de TotalRecoll';
       $('sfStatus').innerHTML += `<br>Source : ${esc(d.label || '')}${d.sessions ? ` · ${d.sessions} session${d.sessions > 1 ? 's' : ''} ExtracTerre` : ''}${d.level ? ` · valeurs ExtracTerre ${esc(d.level)}` : ''} · reçu à ${new Date(d.sentAt).toLocaleTimeString('fr-FR')}`;
       // Nouveau tableau reçu après un contrôle : la même présentation est recontrôlée aussitôt.
@@ -74,6 +76,9 @@ function finishSf(file, rows) {
     const ops = buildOperations(rows);
     if (!ops.length) throw new Error('aucune opération reconnue');
     state.ops = ops; state.sfName = file.name;
+    const dt = sourceDate(file.name) || (file.lastModified ? `fichier du ${new Date(file.lastModified).toLocaleString('fr-FR')}` : '');
+    state.src = { label: `export « ${file.name} »`, date: dt && /^\d/.test(dt) ? `du ${dt}` : dt, lines: rows.length, footer: rows.footerRows || 0 };
+    fillLists(ops);
     const contracts = ops.reduce((a, o) => a + o.contracts, 0), last = Math.max(...ops.map(o => o.createdDay || 0));
     $('sfLabel').textContent = file.name;
     $('sfStatus').innerHTML = `<b>${nf(ops.length)}</b> opérations · ${nf(contracts)} contrats · ${nf(rows.length)} lignes${last ? ` · dernière création ${dayText(last)}` : ''}`;
@@ -147,6 +152,12 @@ $('run').addEventListener('click', async () => {
 function rerun() {
   const pres = state.lastPres, t0 = performance.now();
   state.report = controlPresentation(pres, state.ops);
+  // Fiche de traçabilité par slide : cascade du même périmètre que le panel retenu, chiffres rattachés à leur marche.
+  for (const sl of state.report.slides) {
+    if (!sl.checks.length) continue;
+    sl.trace = cascade(state.ops, specFromPerimeter(sl.perimeter, sl.panel));
+    for (const c of sl.checks) c.found = c.num != null && c.num > 0 ? locate(c.num, sl.trace.steps) : [];
+  }
   state.report.meta = { url: pres.url, readAt: pres.readAt, sf: state.sfName, ms: Math.round(performance.now() - t0) };
   render();
 }
@@ -165,6 +176,62 @@ dlg.addEventListener('click', async e => {
   const id = e.target.dataset?.copy; if (!id) return;
   try { await navigator.clipboard.writeText($(id).textContent); e.target.textContent = 'Copié'; setTimeout(() => { e.target.textContent = id === 'gsCode' ? 'Copier le code' : 'Copier le manifeste'; }, 1600); } catch { e.target.textContent = 'Copie impossible : sélectionner le texte'; }
 });
+
+/* ---------- Fiche de traçabilité ---------- */
+const srcText = () => { const S = state.src || {}; return `${S.label || state.sfName}${S.date ? ' ' + S.date : ''}${S.lines ? ` · ${nf(S.lines)} lignes lues${S.footer ? ` (${nf(S.footer)} ligne${S.footer > 1 ? 's' : ''} de pied de rapport ignorée${S.footer > 1 ? 's' : ''})` : ''}` : ''}`; };
+function removedTable(list) {
+  const L = list.slice(0, 200).map(opLine);
+  return `<div class="scroll"><table class="removed"><thead><tr><th>Code interne</th><th>Contrat(s)</th><th>Opération</th><th>Statut du contrat</th><th>Avancement</th><th>Région</th></tr></thead><tbody>${L.map(o => `<tr><td>${esc(o.code || '— sans code')}</td><td>${esc(o.contrats)}</td><td>${esc(o.nom)}</td><td>${esc(o.statutContrat)}</td><td>${esc(o.avancement)}</td><td>${esc(o.region)}</td></tr>`).join('')}</tbody></table>${list.length > 200 ? `<p class="muted">… ${nf(list.length - 200)} autres (liste complète dans l’export .xlsx).</p>` : ''}</div>`;
+}
+function traceHtml(t, per, id, value) {
+  const fpSlide = per?.fp, r = t.result;
+  const fpTxt = fpSlide ? (fpSlide === r.fp ? `empreinte ${r.fp} = slide ✓ (même liste de dossiers qu’à l’export)` : `empreinte ${r.fp}, slide ${fpSlide} : liste de dossiers différente de l’export`) : `empreinte ${r.fp}`;
+  const nTxt = per?.n != null ? (per.n === r.n ? ` · la slide annonce ${nf(per.n)} ✓` : ` · la slide annonce ${nf(per.n)} (écart ${r.n - per.n > 0 ? '+' : ''}${nf(r.n - per.n)})`) : '';
+  return `<section class="trace" aria-label="Cascade de traçabilité">
+    <p class="trace-src"><b>Source</b> : ${esc(srcText())}</p>
+    <ol class="cascade">${t.steps.map((s, i) => `<li class="${s.source ? 'src' : ''}${s.skipped ? ' skip' : ''}">
+      <span class="c-label">${esc(s.label)}<small>${esc(s.detail)}</small></span>
+      <span class="c-delta">${s.removedN ? `−${nf(s.removedN)}` : ''}</span>
+      <span class="c-n"><b>${nf(s.n)}</b> opérations<small>${nf(s.contracts)} contrats</small></span>
+      ${s.removedN ? `<details class="c-list"><summary>${s.removedN > 1 ? `Voir les ${nf(s.removedN)} dossiers écartés` : 'Voir le dossier écarté'}</summary>${removedTable(s.removed)}</details>` : ''}
+    </li>`).join('')}
+      <li class="res"><span class="c-label">Résultat<small>${nf(r.withCode)} avec code interne + ${nf(r.withoutCode)} sans code (comptées par n° de contrat) · ${esc(fpTxt)}${esc(nTxt)}</small></span><span class="c-delta"></span><span class="c-n"><b>${nf(r.n)}</b> opérations<small>${nf(r.contracts)} contrats · ${nf(r.dwellings)} logements</small></span></li>
+    </ol>
+    <p class="narr">${esc(narrative(t, ''))}</p>
+  </section>`;
+}
+
+/* ---------- Question rapide ---------- */
+const LISTS = { dlRegion: 'region', dlDepartment: 'department', dlReferential: 'referential', dlMoa: 'moa', dlGroup: 'group' };
+function fillLists(ops) {
+  for (const [id, k] of Object.entries(LISTS)) { const v = [...new Set(ops.map(o => o[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')); $(id).innerHTML = v.slice(0, 800).map(x => `<option value="${esc(x)}">`).join(''); }
+}
+const listVal = id => $(id).value.split(',').map(x => x.trim()).filter(Boolean);
+function quickRun() {
+  const st = $('qStatus');
+  if (!state.ops) { st.textContent = 'Charger d’abord les données de référence (étape 1).'; st.classList.add('warn'); return; }
+  st.classList.remove('warn');
+  const obs = [['qRegion', 'region', 'Région'], ['qDepartment', 'department', 'Département'], ['qReferential', 'referential', 'Référentiel'], ['qYear', 'year', 'Année de création'], ['qMoa', 'moa', 'Maître d’ouvrage'], ['qGroup', 'group', 'Groupe MOA']]
+    .map(([id, k, label]) => ({ k, label, values: listVal(id) })).filter(f => f.values.length);
+  const lastDay = $('qLastDay').value ? parseDay($('qLastDay').value) : 0;
+  const spec = { obs, slide: {}, scope: 'observatoire', lastDay };
+  const t = cascade(state.ops, spec);
+  const v = Number(String($('qValue').value).replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
+  const hits = Number.isFinite(v) && v > 0 ? explainNumber(v, state.ops, spec) : null;
+  state.quick = { spec, t, value: Number.isFinite(v) && v > 0 ? v : null, hits, at: new Date() };
+  const crit = obs.map(f => `${f.label} = ${f.values.join(', ')}`).concat(lastDay ? [`créées jusqu’au ${dayText(lastDay)}`] : []).join(' · ') || 'aucun filtre (toute la source)';
+  $('empty').hidden = true; $('quickResult').hidden = false;
+  $('quickResult').innerHTML = `<article class="slide-card quick-card"><header><span class="num">?</span><h3>Question rapide · ${esc(crit)}</h3><button type="button" class="btn ghost small" id="qExport">Exporter la fiche (.xlsx)</button><button type="button" class="btn ghost small" id="qClose">Fermer</button></header>
+    ${hits ? `<div class="explain ${hits.length ? 'ok' : 'bad'}"><b>${nf(v)}</b> ${hits.length ? 'correspond à :' : 'ne correspond à aucune marche de la cascade, ni en comptant tous les statuts de contrat, ni en contrats, ni en logements.'}
+      ${hits.length ? `<ul>${hits.map(h => `<li>${esc(h.text)} <span class="muted">— ${esc(h.scopeLabel)}</span></li>`).join('')}</ul>` : ''}</div>` : ''}
+    ${traceHtml(t, null, 'q')}
+  </article>`;
+  $('qExport').onclick = exportQuick;
+  $('qClose').onclick = () => { $('quickResult').hidden = true; state.quick = null; if (!state.report) $('empty').hidden = false; };
+  st.textContent = `Retracé : ${nf(t.result.n)} opérations.`;
+}
+$('qRun').addEventListener('click', quickRun);
+$('quick').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); quickRun(); } });
 
 /* ---------- Rapport ---------- */
 const CLS = { vrai: 'ok', 'vrai-confirmer': 'ok', faux: 'bad', confirmer: 'warn', 'non-deduit': 'nd' };
@@ -187,9 +254,10 @@ function render() {
     return `<article class="slide-card${sm.faux ? ' has-bad' : ''}">
       <header><span class="num">${s.index}</span><h3>${esc(s.title || 'Slide sans titre')}</h3>
         <span class="counts">${sm.total ? `<i class="ok">${sm.vrai} vrais</i><i class="bad">${sm.faux} faux</i><i class="warn">${sm.confirmer} à confirmer</i><i class="nd">${sm.nd} non déduits</i>` : '<i class="nd">aucun chiffre</i>'}</span></header>
-      ${!sm.total ? '' : `<p class="perim"><span class="badge ${pc}">${pl}</span> ${esc(s.panel.text)}<br><span class="muted">Périmètre : ${esc(perText)} · recalculé ${esc(s.panel.label)}</span></p>`}
-      ${rows.length ? `<div class="scroll"><table><thead><tr><th>Chiffre</th><th>Contexte sur la slide</th><th>Verdict</th><th>Interprétation recalculée</th><th class="r">Valeur recalculée</th><th class="r">Écart</th><th>Remarque</th></tr></thead><tbody>
-        ${rows.map(c => `<tr><td class="r strong">${esc(c.valeur)}</td><td>${esc(c.contexte)}<br><span class="muted">${esc(c.ou)}</span></td><td><span class="badge ${CLS[c.verdict]}">${esc(VERDICTS[c.verdict])}</span></td><td>${esc(c.interpretation || '—')}</td><td class="r">${esc(c.recalcule || '—')}</td><td class="r">${esc(c.ecart || '')}</td><td>${esc(c.note)}</td></tr>`).join('')}
+      ${!sm.total ? '' : `<p class="perim"><span class="badge ${pc}">${pl}</span> ${esc(s.panel.text)}<br><span class="muted">Périmètre imprimé : ${esc(perText)} · recalculé ${esc(s.panel.label)}</span></p>`}
+      ${s.trace ? traceHtml(s.trace, s.perimeter, `s${s.index}`) : ''}
+      ${rows.length ? `<div class="scroll"><table><thead><tr><th>Chiffre</th><th>Contexte sur la slide</th><th>Retrouvé dans la cascade</th><th>Verdict</th><th>Interprétation recalculée</th><th class="r">Valeur recalculée</th><th class="r">Écart</th><th>Remarque</th></tr></thead><tbody>
+        ${rows.map(c => `<tr><td class="r strong">${esc(c.valeur)}</td><td>${esc(c.contexte)}<br><span class="muted">${esc(c.ou)}</span></td><td>${c.found?.length ? c.found.map(h => `<span class="found">✓ ${esc(h.text)}</span>`).join('<br>') : '<span class="muted">—</span>'}</td><td><span class="badge ${CLS[c.verdict]}">${esc(VERDICTS[c.verdict])}</span></td><td>${esc(c.interpretation || '—')}</td><td class="r">${esc(c.recalcule || '—')}</td><td class="r">${esc(c.ecart || '')}</td><td>${esc(c.note)}</td></tr>`).join('')}
       </tbody></table></div>` : `<p class="muted none">${problems && sm.total ? 'Aucun chiffre faux ou à confirmer.' : ''}</p>`}
     </article>`;
   }).join('');
@@ -199,13 +267,33 @@ document.querySelector('.filters').addEventListener('click', e => {
   state.show = b.dataset.show; document.querySelectorAll('[data-show]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); render();
 });
 
+function appendTraceSheets(wb, traces) {
+  const steps = [], removed = [];
+  for (const [who, t] of traces) {
+    t.steps.forEach((s, i) => steps.push({ Fiche: who, Marche: i, Filtre: s.label, Nature: s.detail, 'Écartés': s.removedN || '', Opérations: s.n, Contrats: s.contracts, Logements: s.dwellings }));
+    steps.push({ Fiche: who, Marche: 'résultat', Filtre: narrative(t, ''), Nature: `empreinte ${t.result.fp}`, Opérations: t.result.n, Contrats: t.result.contracts, Logements: t.result.dwellings });
+    t.steps.forEach(s => s.removed.forEach(o => { const l = opLine(o); removed.push({ Fiche: who, 'Écarté à la marche': s.label, 'Code interne': l.code, 'Contrat(s)': l.contrats, Opération: l.nom, 'Statut du contrat': l.statutContrat, Avancement: l.avancement, Région: l.region, Référentiel: l.referentiel, Année: l.annee }); }));
+  }
+  const src = [{ Source: srcText(), 'Fiche générée le': new Date().toLocaleString('fr-FR') }];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(src), 'Source');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(steps), 'Cascades');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(removed.length ? removed : [{ Info: 'Aucun dossier écarté' }]), 'Dossiers écartés');
+}
+function exportQuick() {
+  const Q = state.quick; if (!Q) return false;
+  const wb = XLSX.utils.book_new();
+  if (Q.hits) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Q.hits.length ? Q.hits.map(h => ({ 'Chiffre': Q.value, 'Correspond à': h.text, 'Règle de statut': h.scopeLabel })) : [{ Chiffre: Q.value, 'Correspond à': 'aucune marche' }]), 'Chiffre expliqué');
+  appendTraceSheets(wb, [['Question rapide', Q.t]]);
+  XLSX.writeFile(wb, `Tracabilite_question_${new Date().toISOString().slice(0, 10)}.xlsx`); return true;
+}
 $('exportXlsx').addEventListener('click', () => {
   const R = state.report; if (!R) return;
   const wb = XLSX.utils.book_new();
   const synth = R.slides.map(s => ({ Slide: s.index, Titre: s.title, Panel: s.panel.text, 'Périmètre lu': s.perimeter?.raw || 'déduit', 'Chiffres lus': s.summary.total, Vrais: s.summary.vrai, Faux: s.summary.faux, 'À confirmer': s.summary.confirmer, 'Non déduits': s.summary.nd }));
-  const detail = R.slides.flatMap(s => s.checks.map(c => ({ Slide: s.index, Titre: s.title, Chiffre: c.valeur, Contexte: c.contexte, Position: c.ou, Verdict: VERDICTS[c.verdict], Interprétation: c.interpretation, 'Valeur recalculée': c.recalcule, Écart: c.ecart, Remarque: c.note })));
+  const detail = R.slides.flatMap(s => s.checks.map(c => ({ Slide: s.index, Titre: s.title, Chiffre: c.valeur, Contexte: c.contexte, Position: c.ou, 'Retrouvé dans la cascade': (c.found || []).map(h => h.text).join(' ; '), Verdict: VERDICTS[c.verdict], Interprétation: c.interpretation, 'Valeur recalculée': c.recalcule, Écart: c.ecart, Remarque: c.note })));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(synth), 'Synthèse');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detail), 'Chiffres');
+  appendTraceSheets(wb, R.slides.filter(s => s.trace).map(s => [`Slide ${s.index}`, s.trace]));
   const day = new Date().toISOString().slice(0, 10);
   XLSX.writeFile(wb, `Controle_chiffres_${(R.title || 'presentation').replace(/[^\w-]+/g, '_').slice(0, 40)}_${day}.xlsx`);
 });

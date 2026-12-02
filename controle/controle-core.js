@@ -20,10 +20,12 @@ export function rowsFromAoa(aoa) {
   if (hi < 0) throw new Error('Colonne « Numéro du contrat » ou « Code interne » introuvable.');
   const head = aoa[hi].map(c => String(c ?? '').trim());
   const footer = /^(total|sous-total|somme|nombre|informations confidentielles|copyright|confidential)/i;
-  return aoa.slice(hi + 1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])))
-    // Pied de rapport Salesforce (« Total », nombre de lignes, « Copyright… ») : jugé sans les colonnes ajoutées par TotalRecoll
-    // (« Recollement », ANRU), sinon la ligne de décompte passerait pour une opération dans le tableau compilé.
-    .filter(o => { const v = Object.entries(o).filter(([h]) => !/^(recollement|anru|quartier anru)$/i.test(h)).map(([, x]) => String(x ?? '').trim()).filter(Boolean); return v.length > 1 && !footer.test(v[0]); });
+  const all = aoa.slice(hi + 1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
+  // Pied de rapport Salesforce (« Total », nombre de lignes, « Copyright… ») : jugé sans les colonnes ajoutées par TotalRecoll
+  // (« Recollement », ANRU), sinon la ligne de décompte passerait pour une opération dans le tableau compilé.
+  const out = all.filter(o => { const v = Object.entries(o).filter(([h]) => !/^(recollement|anru|quartier anru)$/i.test(h)).map(([, x]) => String(x ?? '').trim()).filter(Boolean); return v.length > 1 && !footer.test(v[0]); });
+  out.footerRows = all.length - out.length;   // 1.2.0 : affiché dans la fiche de traçabilité
+  return out;
 }
 
 export function parseDay(v) {
@@ -126,8 +128,10 @@ export function parsePerimeter(text) {
   const i = t.indexOf('Périmètre ·');
   if (i >= 0) {
     const parts = t.slice(i + 11).split(' · ').map(s => s.trim()), p = { kind: 'ligne', raw: t.slice(i) };
-    for (const s of parts) {
-      let m;
+    for (let k = 0; k < parts.length; k++) {
+      const s = parts[k]; let m;
+      // 1.2.0 : le résumé des filtres Observatoire contient lui-même des « · » : on le reprend jusqu'à l'effectif.
+      if ((m = /^Filtres Observatoire : (.+)$/.exec(s))) { const seg = [m[1]]; while (k + 1 < parts.length && !/^[\d\s\u00a0\u202f]+ opérations?$|^panel /.test(parts[k + 1])) seg.push(parts[++k]); p.observatoireFilters = seg.join(' · '); p.obs = parseObservatoireFilters(p.observatoireFilters); continue; }
       if ((m = /^Source : (.+)$/.exec(s))) { p.source = m[1]; p.observatoire = /observatoire/i.test(m[1]) && !/tous les contrats/i.test(m[1]); }
       else if ((m = /^données du (\d{2}\/\d{2}\/\d{4})/.exec(s))) p.dataDay = parseDay(m[1]);
       else if ((m = /^dernière date observée (\d{2}\/\d{2}\/\d{4})/.exec(s))) p.lastDay = parseDay(m[1]);
@@ -136,7 +140,6 @@ export function parsePerimeter(text) {
       else if ((m = /^Mentions : (.+)$/.exec(s))) p.mentions = listOf(m[1], /^toutes$/);
       else if ((m = /^Maître d.ouvrage : (.+)$/.exec(s))) p.moas = listOf(m[1], /^tous$/);
       else if ((m = /^Statut : (.+)$/.exec(s))) p.statuses = listOf(m[1], /^tous$/);
-      else if ((m = /^Filtres Observatoire : (.+)$/.exec(s))) p.observatoireFilters = m[1];
       else if ((m = /^([\d\s  ]+) opérations?$/.exec(s))) p.n = num(m[1]);
       else if ((m = /^panel (\S+)$/.exec(s))) p.fp = m[1] === 'anonymisé' ? '' : m[1];
     }
@@ -167,10 +170,47 @@ export function deducePerimeter(texts, ops) {
 }
 
 const inList = (list, v) => list.some(x => norm(x) === norm(v));
+
+/* ---------------- Filtres de l'Observatoire (résumé transmis à Obslide) ---------------- */
+// Libellés de l'Observatoire (newosb.js activeFilterScopeText) → champ de l'opération ; null = filtre non rejouable ici.
+export const OBS_FILTERS = { 'annee certification': ['certYear', 'Année de certification'], 'annee de creation': ['year', 'Année de création'], 'referentiel': ['referential', 'Référentiel'],
+  'groupe moa': ['group', 'Groupe MOA'], 'avancement': ['status', 'Avancement'], "maitre d'ouvrage": ['moa', 'Maître d’ouvrage'], 'region': ['region', 'Région'],
+  'departement': ['department', 'Département'], 'profil': [null, 'Profil'], 'zonage': [null, 'Zonage'] };
+// Avancement de l'Observatoire (STATUS_LABELS) depuis le statut d'évaluation Salesforce.
+export function avancementOf(o) {
+  const s = norm(o.status);
+  if (o.state === 'cancel' || /annul|abandon/.test(s)) return 'Annulée / abandonnée';
+  if (/conforme/.test(s)) return 'Évaluation conforme'; if (/visite/.test(s)) return 'Visite réalisée'; if (/analyse.*realis/.test(s)) return 'Analyse réalisée';
+  if (/planifi/.test(s)) return 'Analyse planifiée'; if (/incomplet/.test(s)) return 'Dossier incomplet'; if (/complet/.test(s)) return 'Dossier complet';
+  if (/non demarr/.test(s)) return 'Non démarrée'; if (/proposition/.test(s)) return 'Proposition commerciale en cours'; return 'Non renseigné';
+}
+export function parseObservatoireFilters(text) {
+  const t = String(text || '').trim(), out = { filters: [], other: [], truncated: /…$/.test(t) };
+  for (const block of t.replace(/…$/, '').split(' | ')) {
+    const b = block.trim();
+    if (/^Filtres : /.test(b)) {
+      for (const part of b.slice(10).split(' · ')) {
+        const m = /^([^:]+?) : (.*)$/.exec(part.trim()); if (!m) { out.other.push(part.trim()); continue; }
+        const def = OBS_FILTERS[norm(m[1])]; const values = m[2].split(/\s*,\s*/).map(v => v.trim()).filter(Boolean);
+        if (def) out.filters.push({ k: def[0], label: def[1], values }); else out.other.push(part.trim());
+      }
+    } else if (b && !/^Périmètre : ensemble/.test(b)) out.other.push(b);
+  }
+  if (out.truncated && out.filters.length) out.filters[out.filters.length - 1].partial = true;
+  return out;
+}
+const deptCode = v => { const m = /^\s*(2A|2B|97\d|\d{2})\b/i.exec(String(v || '')); return m ? m[1].toUpperCase() : ''; };
+export function obsMatch(o, f) {
+  if (f.k === 'department') return f.values.some(v => { const c = deptCode(v), oc = deptCode(o.department); return c && oc ? c === oc : norm(v).includes(norm(o.department)) && !!norm(o.department); });
+  if (f.k === 'status') return inList(f.values, avancementOf(o));
+  if (f.k === 'year' || f.k === 'certYear') return inList(f.values, String(o[f.k] || ''));
+  return inList(f.values, o[f.k]);
+}
 export function applyPerimeter(ops, p, { scope, cutoff = true } = {}) {
   let out = ops;
   if (scope === 'observatoire') out = out.filter(o => o.state !== 'cancel');
   else if (scope === 'observatoire-actives') out = out.filter(o => o.state === 'active');
+  for (const f of p.obs?.filters || []) if (f.k && !f.partial) out = out.filter(o => obsMatch(o, f));
   if (cutoff && p.lastDay) out = out.filter(o => !o.createdDay || o.createdDay <= p.lastDay);
   if (Array.isArray(p.years)) out = out.filter(o => inList(p.years, String(o.year || '')));
   if (Array.isArray(p.referentials)) out = out.filter(o => inList(p.referentials, o.referential));
@@ -202,7 +242,9 @@ export function resolvePanel(ops, p) {
   else if (p.n != null) { state = 'different'; text = `Panel recalculé : ${best.n} opérations, la slide en annonce ${p.n} (écart ${best.n - p.n > 0 ? '+' : ''}${best.n - p.n}) : dossiers modifiés depuis l'export ou filtre non relu.`; }
   else text = `Panel recalculé : ${best.n} opérations (effectif non imprimé sur la slide).`;
   if (partial.length) text += ` Filtre incomplet sur la slide (${partial.map(k => p[k].partial).join(', ')}) : à confirmer.`;
-  return { ops: best.ops, n: best.n, fp: best.fp, label, state, text, partial: partial.length > 0, drift: !(identical || (sameN && !p.fp)) };
+  if (p.obs?.filters.some(f => f.partial)) text += ' Résumé des filtres Observatoire tronqué sur la slide : dernier filtre non rejoué.';
+  if (p.obs?.other.length) text += ` Filtre Observatoire non rejouable ici : ${p.obs.other.join(' ; ')}.`;
+  return { ops: best.ops, n: best.n, fp: best.fp, scope: best.scope, cutoff: best.cutoff, label, state, text, partial: partial.length > 0, drift: !(identical || (sameN && !p.fp)) };
 }
 
 /* ---------------- Chiffres d'une slide ---------------- */
@@ -355,10 +397,10 @@ export function checkItem(item, panel, sigs = null) {
   const pool = item.pct ? all.filter(c => c.unit === 'pct') : item.unit ? all.filter(c => c.unit === item.unit) : all.filter(c => c.unit !== 'pct');
   // Un zéro est retrouvé par beaucoup de définitions vides (surface, logements…) : seule une définition principale le valide.
   const hit = item.value ? pool.find(c => close(c.value, item)) : pool.find(c => c.primary && close(c.value, item));
-  if (!item.value && !hit) return { valeur: item.raw, contexte: item.labels.join(' · ') || '—', ou: item.where, interpretation: '', recalcule: '', ecart: '', verdict: 'non-deduit', note: 'Zéro non vérifiable sans définition principale.' };
+  if (!item.value && !hit) return { valeur: item.raw, num: null, contexte: item.labels.join(' · ') || '—', ou: item.where, interpretation: '', recalcule: '', ecart: '', verdict: 'non-deduit', note: 'Zéro non vérifiable sans définition principale.' };
   if (hit) hit.sig = signature(hit.text);
   const ctxText = item.labels.join(' · ') || '—';
-  const base = { valeur: item.raw, contexte: ctxText, ou: item.where, interpretation: '', recalcule: '', ecart: '', verdict: '', note: '' };
+  const base = { valeur: item.raw, num: item.pct || item.signed || item.pts ? null : Math.abs(item.value), contexte: ctxText, ou: item.where, interpretation: '', recalcule: '', ecart: '', verdict: '', note: '' };
   if (item.signed || item.pts) return { ...base, verdict: 'non-deduit', note: 'Évolution ou écart (signe, points) : calcul non relu automatiquement.' };
   if (hit) return { ...base, sig: item.value ? hit.sig : '' /* un zéro correspond à trop de définitions pour étalonner */, x: item.el ? Math.round(item.el.x + item.el.w) : null, verdict: panel.drift ? 'vrai-confirmer' : 'vrai', interpretation: hit.text, recalcule: fmt(hit.value, item.decimals) + (item.pct ? ' %' : ''), ecart: '0', note: panel.drift ? 'Chiffre retrouvé, mais le panel a changé depuis l’export : à confirmer.' : '' };
   if (!pool.length) return { ...base, verdict: 'non-deduit', note: 'Aucun libellé reconnu (référentiel, région, MOA, mention, année…) autour du chiffre.' };
