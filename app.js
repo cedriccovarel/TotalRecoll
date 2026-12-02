@@ -1,7 +1,7 @@
-import {REL_ORDER,REL_LABEL,relKey,recoll,opsFromSession,opsFromBuildingRows,CONTRACT_COL,OPE_COL,STATUS_COL,BUILDING_COL,KINDS,TECH_LABELS,targetColumn,empty,anruIndex,ANRU_COL,ANRU_QP_COL,confortOf,oddValue,COLUMN_KEY,sortRowIndexes,ZONES,zoneOfDep,depOfRow,confortStats,SYSTEMS,DH_ZT,DH_ZNT,publishTable,researchFromSession,mergeResearch,researchRows,researchStats,NO_REF} from './recoll.js?v=28';
-import {withGeoFixes,geoFixKey,geoFixFromFeature,patchSessionOperation,patchSessionProject,anruOf} from './recoll.js?v=28';
-import {sendChunks} from './recoll.js?v=28';
-import {verificationItems,verifiedSearch,verificationProgress,highlightRanges,effectiveDecisions,controlItems,CTRL_LABEL} from './recoll.js?v=28';
+import {REL_ORDER,REL_LABEL,relKey,recoll,opsFromSession,opsFromBuildingRows,CONTRACT_COL,OPE_COL,STATUS_COL,BUILDING_COL,KINDS,TECH_LABELS,targetColumn,empty,anruIndex,ANRU_COL,ANRU_QP_COL,confortOf,oddValue,COLUMN_KEY,sortRowIndexes,ZONES,zoneOfDep,depOfRow,confortStats,SYSTEMS,DH_ZT,DH_ZNT,publishTable,researchFromSession,mergeResearch,researchRows,researchStats,NO_REF} from './recoll.js?v=29';
+import {withGeoFixes,geoFixKey,geoFixFromFeature,patchSessionOperation,patchSessionProject,anruOf} from './recoll.js?v=29';
+import {sendChunks} from './recoll.js?v=29';
+import {verificationItems,verifiedSearch,verificationProgress,highlightRanges,effectiveDecisions,controlItems,CTRL_LABEL} from './recoll.js?v=29';
 
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -141,7 +141,7 @@ function renderControl(){
     +chip('sf','Tous contrats seul',r.meta.filter(m=>m.kind==='sf').length,'sf')+chip('et','ExtracTerre seul',r.meta.filter(m=>m.kind==='et').length)
     +(s.conflits?chip('conflit','En conflit',r.meta.filter(m=>m.kind==='conflit').length,'bad'):'')+chip('all','Toutes les lignes',s.lignes);
   $('nIssues').textContent=issues; $('nEcarts').textContent=s.ecarts; $('nMap').textContent=geo; document.querySelectorAll('[data-geo-count]').forEach(b=>{ b.textContent=noGeoItems().filter(x=>!x.fix).length||''; }); $('nAnru').textContent=anruRows().length||''; $('nConfort').textContent=confortRows().length||''; $('nResearch').textContent=researchAll().length||'';
-  $('exportLine').innerHTML=`<b>${n(s.lignes)} lignes × ${r.header.length} colonnes</b> prêtes pour la feuille OPERATIONS de l’Observatoire`;
+  $('exportLine').innerHTML=`<b>${n(s.lignes)} lignes × ${r.header.length} colonnes</b> prêtes pour la feuille OPERATIONS de l’Observatoire${s.footerRows?` · ${n(s.footerRows)} ligne${s.footerRows>1?'s':''} de pied de rapport Salesforce (total, mentions légales) écartée${s.footerRows>1?'s':''}`:''}`;
   renderTable(); renderIssues(); renderEcarts(); renderColumns(); if(state.tab==='map') renderMap(); if(state.tab==='anru') renderAnru(); if(state.tab==='confort') renderConfort(); if(state.tab==='research') renderResearch();
 }
 function visibleColumns(){

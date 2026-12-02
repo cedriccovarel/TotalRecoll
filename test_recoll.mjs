@@ -1,6 +1,6 @@
 // Données fictives uniquement.
 import assert from 'node:assert/strict';
-import {recoll,opsFromSession,opsFromBuildingRows,normContract,normOpe,ecartKey,withDh,DH_ZT,DH_ZNT,targetColumn,leadContract} from './recoll.js';
+import {isReportFooter,recoll,opsFromSession,opsFromBuildingRows,normContract,normOpe,ecartKey,withDh,DH_ZT,DH_ZNT,targetColumn,leadContract} from './recoll.js';
 
 assert.equal(normContract(258),'00000258');
 assert.equal(normContract('00004398'),'00004398');
@@ -348,3 +348,11 @@ console.log('Carte confort d’été (zones climatiques) OK');
   assert.equal(p.manualValues['Bâtiment B|latitude'],48.869); assert.equal(p.manualValues['Bâtiment B|longitude'],2.331); assert.equal(p.manualValues['Bâtiment A|cep'],50);
   assert.equal(p.manualSources['Bâtiment B|latitude'].fileName,GEO_FIX_SOURCE); assert.equal(p.manualSources['Bâtiment B|latitude'].method,'manual:totalrecoll-geocode');
   console.log('Adresses saisies OK'); }
+
+// Pied de rapport Salesforce écarté avant le recollement (jamais exporté ni publié).
+{ assert.equal(isReportFooter(['Total','','']),true); assert.equal(isReportFooter(['','6130','']),true);
+  assert.equal(isReportFooter(['Copyright © 2000-2026 salesforce.com, inc. Tous droits réservés.','']),true);
+  assert.equal(isReportFooter(['00001001','OPE-000001','Fictif']),false);
+  const r=recoll({header:['Numéro du contrat','Opération: Code interne','Nom de l\'opération'],rows:[['00001001','OPE-000001','Fictif'],['','6130',''],['Copyright © salesforce.com','','']]},[]);
+  assert.equal(r.rows.length,1); assert.equal(r.stats.footerRows,2); }
+console.log('Pied de rapport Salesforce OK');

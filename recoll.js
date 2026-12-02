@@ -81,7 +81,13 @@ export const ecartKey=e=>`${e.contrat||e.ope}|${e.batiment}|${e.colonne}`;
 
 // sf = {header:[], rows:[[]]} ; etOps = [etOperation] (la dernière source chargée l'emporte sur une même opération).
 // keepSalesforce : choix par défaut en cas d'écart ; decisions[ecartKey] = 'sf' | 'et' le remplace écart par écart.
-export function recoll(sf,etOps,{keepSalesforce=false,decisions={},anru=null}={}){
+// Lignes de pied d'un rapport Salesforce (« Total », ligne de décompte d'une seule cellule, « Informations confidentielles… »,
+// « Copyright… ») : ce ne sont pas des contrats ; écartées avant le recollement, donc absentes de l'export et de la publication.
+const REPORT_FOOTER_RE=/^(total|sous-total|somme|nombre|informations confidentielles|copyright|confidential)/i;
+export function isReportFooter(row){ const v=(row||[]).map(x=>String(x??'').trim()).filter(Boolean); return v.length<=1||REPORT_FOOTER_RE.test(v[0]); }
+
+export function recoll(sf0,etOps,{keepSalesforce=false,decisions={},anru=null}={}){
+  const sfRows=sf0.rows.filter(r=>!isReportFooter(r)), footerRows=sf0.rows.length-sfRows.length, sf={...sf0,rows:sfRows};
   const header=[...sf.header];
   const ci=header.indexOf(CONTRACT_COL), oi=header.indexOf(OPE_COL);
   if(ci<0||oi<0) throw new Error(`Colonnes « ${CONTRACT_COL} » et « ${OPE_COL} » introuvables dans le tableau Tous contrats.`);
@@ -117,7 +123,7 @@ export function recoll(sf,etOps,{keepSalesforce=false,decisions={},anru=null}={}
   const col=Object.fromEntries(header.map((h,i)=>[h,i]));
   const techCols=[...new Set(TECH_LABELS.map(targetColumn).filter(h=>h in col))];
   const rows=[], meta=[], ecarts=[];
-  const stats={recolles:0,salesforceSeul:0,etSeul:0,conflits:0,lignes:0,ecarts:0,aVerifier:0,etOperations:unique.size,etBatiments:0,viaContrat:0,viaOpe:0,viaDeux:0};
+  const stats={footerRows,recolles:0,salesforceSeul:0,etSeul:0,conflits:0,lignes:0,ecarts:0,aVerifier:0,etOperations:unique.size,etBatiments:0,viaContrat:0,viaOpe:0,viaDeux:0};
   const width=header.length;
   // Écrit les valeurs d'un bâtiment ExtracTerre dans la ligne ; renvoie les colonnes remplies par ExtracTerre.
   const overlay=(row,b,op,rowIndex,rel={},relOut=null,alt={})=>{
