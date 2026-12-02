@@ -38,9 +38,13 @@ async function loadSf(file) {
 }
 // Tableau compilé envoyé par TotalRecoll (Tous contrats + ExtracTerre, mêmes valeurs que la publication dans l'Observatoire).
 const channel = ('BroadcastChannel' in window) ? new BroadcastChannel('totalrecoll-controle') : null;
-channel?.addEventListener('message', e => {
-  if (e.data?.type !== 'TR_CONTROLE_DATA') return;
-  const d = e.data;
+// Deux moyens acceptés : canal entre onglets (TotalRecoll ≥ 7789142) et message de la fenêtre qui a ouvert la page (version précédente).
+channel?.addEventListener('message', e => receiveTable(e.data));
+window.addEventListener('message', e => { if (e.origin === location.origin && e.source === window.opener) receiveTable(e.data); });
+let tableReceived = false;
+function receiveTable(d) {
+  if (d?.type !== 'TR_CONTROLE_DATA') return;
+  tableReceived = true;
   try {
     finishSf({ name: d.label || 'TotalRecoll' }, rowsFromAoa([d.header, ...d.rows]));
     if (state.ops) { state.sfName = 'Tableau compilé TotalRecoll (' + (d.label || '') + ')';
@@ -49,9 +53,21 @@ channel?.addEventListener('message', e => {
       // Nouveau tableau reçu après un contrôle : la même présentation est recontrôlée aussitôt.
       if (state.lastPres) { rerun(); } }
   } catch (err) { $('sfStatus').textContent = 'Tableau TotalRecoll illisible : ' + (err.message || err); }
-});
-// Demande le tableau à un onglet TotalRecoll ouvert (il répond s'il a un tableau compilé).
-if (channel) { if (new URLSearchParams(location.search).get('depuis') === 'totalrecoll') $('sfLabel').textContent = 'En attente du tableau compilé de TotalRecoll…'; channel.postMessage({ type: 'TR_CONTROLE_READY' }); }
+}
+// Demande le tableau à un onglet TotalRecoll ouvert (il répond s'il a un tableau compilé), par les deux moyens.
+function askTotalRecoll() {
+  try { channel?.postMessage({ type: 'TR_CONTROLE_READY' }); } catch {}
+  try { window.opener?.postMessage({ type: 'TR_CONTROLE_READY' }, location.origin); } catch {}
+}
+if (new URLSearchParams(location.search).get('depuis') === 'totalrecoll') {
+  $('sfLabel').textContent = 'En attente du tableau compilé de TotalRecoll…';
+  askTotalRecoll();
+  setTimeout(() => { if (tableReceived || state.ops) return;
+    $('sfLabel').textContent = 'Déposer le fichier ou cliquer pour le choisir';
+    $('sfStatus').innerHTML = 'Aucun tableau reçu de TotalRecoll. Recharger l’onglet TotalRecoll (⌘⇧R), refaire le recollement, puis cliquer à nouveau sur « Contrôler une présentation ». <button type="button" class="link" id="askAgain">Redemander le tableau</button>';
+    $('askAgain')?.addEventListener('click', () => { $('sfStatus').textContent = 'Demande envoyée à TotalRecoll…'; askTotalRecoll(); });
+  }, 4000);
+} else askTotalRecoll();
 function finishSf(file, rows) {
   try {
     const ops = buildOperations(rows);

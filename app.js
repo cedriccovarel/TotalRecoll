@@ -734,6 +734,8 @@ $('ctlBtn').addEventListener('click',()=>{
   window.open('controle/?depuis=totalrecoll','totalrecoll_controle');
 });
 ctlChannel?.addEventListener('message',e=>{ if(e.data?.type==='TR_CONTROLE_READY'&&ctlData) ctlChannel.postMessage(ctlData); });
+// Page de contrôle ouverte par ce bouton : elle peut aussi demander par message de fenêtre (même site uniquement).
+window.addEventListener('message',e=>{ if(e.origin===location.origin&&e.data?.type==='TR_CONTROLE_READY'&&ctlData&&e.source) e.source.postMessage(ctlData,location.origin); });
 $('obsBtn').addEventListener('click',sendToObservatoire);
 { const sel=$('relMin'); if(sel){ sel.value=minRel(); sel.addEventListener('change',()=>{ try{ localStorage.setItem('totalrecoll.minRel',sel.value); }catch{} }); } }
 $('copyBtn').addEventListener('click',()=>copyForSheets().catch(e=>toast('Copie impossible : '+e.message,'error')));
