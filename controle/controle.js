@@ -88,6 +88,18 @@ $('fileSf').addEventListener('change', e => { const f = e.target.files[0]; if (f
 ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) loadSf(f); });
 
+/* ---------- Onglets ---------- */
+// « Retour à TotalRecoll » revient à l'onglet TotalRecoll ouvert (sans le recharger : un rechargement vide le recollement).
+if (!window.name) window.name = 'totalrecoll_controle';
+$('backTR').addEventListener('click', e => {
+  e.preventDefault();
+  const w = window.open('', 'totalrecoll_main'); if (!w) { location.href = '../'; return; }
+  try { if (w.location.href === 'about:blank') w.location.replace(new URL('../', location.href).href); } catch { w.location.replace(new URL('../', location.href).href); }
+  try { w.focus(); } catch {}
+  // Chrome peut refuser de changer d'onglet depuis une page : on indique alors où est TotalRecoll (non rechargé).
+  setTimeout(() => { if (document.hasFocus()) { const t = $('tabHint'); t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 6000); } }, 400);
+});
+
 /* ---------- Pont et lancement ---------- */
 // Ce qui manque encore pour lancer le contrôle (le bouton reste cliquable et l'explique).
 function missing() {

@@ -100,3 +100,7 @@ td .muted{font-size:12px}
 /* 1.1.2 — bouton toujours cliquable : il explique ce qui manque */
 .btn.pending{opacity:.6}
 .status.warn{color:#9a6700;font-weight:600}
+
+/* 1.1.6 — onglet TotalRecoll conservé */
+.top-actions{position:relative}
+.tab-hint{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:300px;margin:0;padding:10px 12px;border-radius:9px;background:var(--forest);color:#fff;font-size:13px;line-height:1.4;box-shadow:0 10px 28px rgba(6,64,43,.25)}

@@ -730,12 +730,23 @@ function ctlPayload(){
   const t=publishTable(state.result,minRel());
   return {type:'TR_CONTROLE_DATA',header:t.header,rows:t.rows,label:[state.sfName,...state.et.map(e=>e.name)].filter(Boolean).join(' + '),sessions:state.et.length,level:$('relMin')?.selectedOptions?.[0]?.textContent||'',sentAt:new Date().toISOString()};
 }
+// Onglets nommés : TotalRecoll et le contrôle se retrouvent sans se recharger (un rechargement vide le recollement).
+if(!window.name) window.name='totalrecoll_main';
+// Ouvre l'onglet nommé s'il existe déjà (sans le recharger), sinon le crée à l'adresse donnée.
+function focusTab(name,url){
+  const w=window.open('',name); if(!w) return null;
+  try{ if(w.location.href==='about:blank') w.location.replace(new URL(url,location.href).href); }catch{ w.location.replace(new URL(url,location.href).href); }
+  try{ w.focus(); }catch{}
+  return w;
+}
 // Bouton de la barre d'export et lien « Contrôle des chiffres » du bandeau : même action.
 function openControle(ev){
   ev?.preventDefault?.();
   const d=ctlPayload(); if(d&&ctlChannel) ctlChannel.postMessage(d);   // page de contrôle déjà ouverte : mise à jour
-  window.open('controle/?depuis=totalrecoll','totalrecoll_controle');
+  focusTab('totalrecoll_controle','controle/?depuis=totalrecoll');
 }
+// Quitter ou recharger TotalRecoll efface le recollement : confirmation demandée.
+window.addEventListener('beforeunload',e=>{ if(state.result){ e.preventDefault(); e.returnValue=''; } });
 $('ctlBtn').addEventListener('click',openControle);
 document.querySelector('.top a[href="controle/"]')?.addEventListener('click',openControle);
 // Toute page de contrôle qui demande le tableau le reçoit dès qu'un recollement est fait (canal entre onglets ou fenêtre).
