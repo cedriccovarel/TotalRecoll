@@ -1,6 +1,7 @@
 import {REL_ORDER,REL_LABEL,relKey,recoll,opsFromSession,opsFromBuildingRows,CONTRACT_COL,OPE_COL,STATUS_COL,BUILDING_COL,KINDS,TECH_LABELS,targetColumn,empty,anruIndex,ANRU_COL,ANRU_QP_COL,confortOf,oddValue,COLUMN_KEY,sortRowIndexes,ZONES,zoneOfDep,depOfRow,confortStats,SYSTEMS,DH_ZT,DH_ZNT,publishTable,researchFromSession,mergeResearch,researchRows,researchStats,NO_REF} from './recoll.js?v=29';
 import {withGeoFixes,geoFixKey,geoFixFromFeature,patchSessionOperation,patchSessionProject,anruOf} from './recoll.js?v=29';
 import {sendChunks} from './recoll.js?v=29';
+import {exigTable} from './exigences.js?v=1';
 import {verificationItems,verifiedSearch,verificationProgress,highlightRanges,effectiveDecisions,controlItems,CTRL_LABEL} from './recoll.js?v=29';
 
 const $=id=>document.getElementById(id);
@@ -669,6 +670,66 @@ async function runPublish(e){
 $('pubBtn').addEventListener('click',openPublish);
 $('pubForm').addEventListener('submit',runPublish);
 $('pubCancel').addEventListener('click',()=>$('pubDlg').close());
+
+/* ---------- Exigences → onglet RAPPORT du Google Sheet Exigences (script Exigences ≥ 06.19) ---------- */
+// Même mécanisme que la publication OPERATIONS : transit puis remplacement, ancien contenu dans RAPPORT_SAUVEGARDE.
+const EXIG_SOURCE_KEY='newosb_requirements_source_v1', EXIG_CHUNK=800;
+let exig={book:null,file:'',table:null}, exigBridge=null, exigPopup=false;
+function setExig(msg,kind=''){ const s=$('exigStatus'); s.textContent=msg; s.className=kind; }
+function exigRead(){
+  const ws=exig.book?.Sheets[$('exigSheet').value]; const t=ws?exigTable(sheetAoa(ws)):null; exig.table=t&&!t.error?t:null;
+  const n=v=>Number(v||0).toLocaleString('fr-FR');
+  $('exigSummary').innerHTML=!t?'':t.error?`<p class="err">${esc(t.error)}</p>`:`<p><b>${n(t.rows.length)} exigences</b> × ${t.header.length} colonnes (en-têtes ligne ${t.headerRow}) · ${n(t.operations)} opérations · ${n(t.evaluations)} évaluations.</p>${t.warnings.map(w=>`<p class="err">⚠ ${esc(w)}</p>`).join('')}`;
+  $('exigGo').disabled=!exig.table;
+}
+function openExig(){
+  if(!$('exigUrl').value){ try{ $('exigUrl').value=localStorage.getItem(EXIG_SOURCE_KEY)||''; }catch{} }
+  setExig(''); $('exigDlg').showModal();
+}
+$('exigFile').addEventListener('change',async()=>{
+  const f=$('exigFile').files?.[0]; if(!f) return; setExig('Lecture du fichier…');
+  try{ exig.book=await readBook(f); exig.file=f.name; }catch(err){ setExig('Fichier illisible : '+(err?.message||err),'err'); return; }
+  const names=exig.book.SheetNames, best=names.find(n=>/exigence|rapport/i.test(n))||names[0];
+  $('exigSheet').innerHTML=names.map(n=>`<option${n===best?' selected':''}>${esc(n)}</option>`).join(''); $('exigSheetWrap').hidden=names.length<2;
+  setExig(''); exigRead();
+});
+$('exigSheet').addEventListener('change',exigRead);
+$('exigForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const t=exig.table; if(!t) return;
+  const url=$('exigUrl').value.trim(), key=$('exigKey').value.trim(), n=v=>Number(v||0).toLocaleString('fr-FR');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/.test(url)){ setExig('Adresse du script invalide : elle se termine par /exec.','err'); return; }
+  if(key.length<16){ setExig('Clé d’accès trop courte.','err'); return; }
+  if(!window.NEWOSB_BRIDGE){ setExig('Pont Apps Script non chargé : recharge la page.','err'); return; }
+  $('exigGo').disabled=true; let stage='';
+  exigBridge=exigBridge||window.NEWOSB_BRIDGE.create('totalrecoll-exigences'); exigBridge.setKey(key);
+  try{
+    if(exigPopup) exigBridge.preparePopup(url);
+    // Contenu actuel de RAPPORT d'abord : un export nettement plus petit (ex. un seul profil) demande une confirmation explicite.
+    stage='meta'; setExig('Lecture de l’onglet RAPPORT actuel…');
+    let current=0; try{ const m=await exigBridge.request(url,{mode:'meta'},120000); current=Number(m.rowCount)||0; }catch(err){ if(err?.authError) throw err; }
+    const smaller=current&&t.rows.length<current*0.9;
+    if(!confirm(`Remplacer l’onglet RAPPORT (${n(current)} lignes aujourd’hui) par les ${n(t.rows.length)} exigences de « ${exig.file} » ?\nL’ancien contenu est copié dans RAPPORT_SAUVEGARDE.`)) { setExig('Envoi annulé : RAPPORT n’a pas été modifié.'); return; }
+    if(smaller&&!confirm(`Attention : ce fichier compte ${n(current-t.rows.length)} lignes de moins que l’onglet actuel (${n(t.rows.length)} contre ${n(current)}). Un export limité (un seul profil, une seule période) retirerait les autres exigences de l’Observatoire.\n\nConfirmer quand même le remplacement ?`)) { setExig('Envoi annulé : RAPPORT n’a pas été modifié.'); return; }
+    stage='begin'; setExig('Préparation de l’onglet de transit…');
+    const b=await exigBridge.request(url,{mode:'publishbegin',headers:t.header,total:t.rows.length,file:exig.file},120000);
+    stage='chunks';
+    await sendChunks({rows:t.rows,start:0,chunk:EXIG_CHUNK,request:(off,part)=>exigBridge.request(url,{mode:'publishchunk',id:b.id,offset:off,rows:part},300000),
+      onStatus:({offset,count,total,attempt})=>setExig(`${attempt?`Nouvel essai (${attempt+1}/4) · `:''}Envoi des lignes ${n(offset+1)} à ${n(offset+count)} sur ${n(total)}…`)});
+    stage='commit'; setExig('Remplacement de l’onglet RAPPORT (sauvegarde de l’ancien contenu)…');
+    const c=await exigBridge.request(url,{mode:'publishcommit',id:b.id},360000);
+    setExig(`Envoyé : ${n(c.rows)} exigences × ${c.columns} colonnes dans RAPPORT. Ancien contenu (${n(c.backupRows)} lignes) dans ${c.backupSheet}. Dans l’Observatoire, reconnecte la source Exigences pour voir les nouvelles données.`,'ok');
+    try{ localStorage.setItem(EXIG_SOURCE_KEY,url); }catch{}
+    toast('Exigences envoyées dans l’Observatoire.','success'); exigPopup=false;
+  }catch(err){
+    const auth=err&&err.authError, msg=String(err?.message||err);
+    if(!auth&&!exigPopup&&/ne répond pas|indisponible/i.test(msg)){ exigPopup=true; setExig('Le script ne répond pas dans la page : clique à nouveau sur « Envoyer dans RAPPORT », une fenêtre Google s’ouvrira (valide l’autorisation si Google la demande).','err'); }
+    else if(/mode inconnu/i.test(msg)) setExig('Le script Exigences doit être mis à jour (version 06.19) pour accepter l’envoi : colle le nouveau Code_Exigences.gs puis redéploie-le.','err');
+    else setExig((auth?'Accès refusé : ':'Envoi interrompu : ')+msg+(auth||stage==='meta'||stage==='begin'?' — RAPPORT n’a pas été modifié.':stage==='commit'?' — vérifie l’onglet RAPPORT : son ancien contenu est dans RAPPORT_SAUVEGARDE.':' — RAPPORT n’a pas été modifié ; relance l’envoi.'),'err');
+    if(auth){ exigBridge.clearKey(); $('exigKey').value=''; }
+  }finally{ $('exigGo').disabled=!exig.table; try{ exigBridge.closePopupSoon(800); }catch{} }
+});
+$('exigBtn').addEventListener('click',openExig);
+$('exigCancel').addEventListener('click',()=>$('exigDlg').close());
 
 /* ---------- Divers ---------- */
 function toast(msg,kind=''){ const t=document.createElement('div'); t.className='toast '+kind; t.textContent=msg; $('toasts').append(t); setTimeout(()=>t.remove(),6000); }

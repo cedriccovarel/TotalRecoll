@@ -23,6 +23,7 @@
     <a href="#step-export" class="step" data-step="3"><i>3</i>Export</a>
   </nav>
   <a class="link" href="controle/" title="Recalcule chaque chiffre d’une présentation Google Slides (export Obslide) sur Tous contrats">Contrôle des chiffres</a>
+  <button class="link" id="exigBtn" type="button" title="Envoie l’export Salesforce des exigences dans l’onglet RAPPORT du Google Sheet Exigences de l’Observatoire">Exigences → Observatoire</button>
   <button class="link" id="helpBtn" type="button">Comment ça marche</button>
 </header>
 
@@ -257,10 +258,25 @@
   </form>
 </dialog>
 
+<dialog id="exigDlg" aria-labelledby="exigTitle">
+  <form id="exigForm" method="dialog" autocomplete="off">
+    <h3 id="exigTitle">Exigences → Observatoire</h3>
+    <p class="muted">L’export Salesforce des exigences remplace l’onglet <b>RAPPORT</b> du Google Sheet <b>Exigences</b>, celui que lit l’Observatoire. Son contenu actuel est d’abord copié dans l’onglet masqué <b>RAPPORT_SAUVEGARDE</b> ; si l’envoi s’interrompt, RAPPORT n’est pas modifié.</p>
+    <label class="field">Export des exigences (.xlsx, .xls ou .csv)<input id="exigFile" type="file" accept=".xlsx,.xls,.csv"></label>
+    <label class="field" id="exigSheetWrap" hidden>Feuille<select id="exigSheet"></select></label>
+    <div id="exigSummary" class="muted"></div>
+    <label class="field">Adresse du script Exigences (…/exec)<input id="exigUrl" type="url" required spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label class="field">Clé d’accès du script Exigences<input id="exigKey" type="password" required minlength="16" spellcheck="false" autocomplete="off"></label>
+    <p class="muted small">Adresse reprise de l’Observatoire si elle y est enregistrée. La clé reste dans la mémoire de cet onglet et n’est envoyée qu’au script Google, par le pont sécurisé.</p>
+    <p id="exigStatus" role="status" aria-live="polite"></p>
+    <div class="row"><button class="btn quiet" type="button" id="exigCancel">Fermer</button><button class="btn" type="submit" id="exigGo" disabled>Envoyer dans RAPPORT</button></div>
+  </form>
+</dialog>
+
 <div id="toasts" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="newosb-bridge.js?v=6.66.0"></script>
-<script type="module" src="app.js?v=48"></script>
+<script type="module" src="app.js?v=49"></script>
 </body>
 </html>
