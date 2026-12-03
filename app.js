@@ -592,7 +592,9 @@ function observatoirePayload(){
     m.et.forEach(j=>{ if(j===ci||j===oi||j===bi||empty(row[j])) return; const k=m.rel?.[j]||''; if((REL_ORDER[k]||0)<min){ skipped++; return; } const v=row[j]; cells[r.header[j]]=typeof v==='number'||typeof v==='boolean'?v:String(v); if(k) rel[r.header[j]]=k; });
     if(Object.keys(cells).length) buildings.push({contract:row[ci]??'',ope:row[oi]??'',building:bi>=0?String(row[bi]??''):'',cells,rel});
   });
-  return {type:'totalrecoll:operations',v:1,sentAt:new Date().toISOString(),minReliability:minRel(),skipped,buildings};
+  // Noms des fichiers chargés (contrats + sessions / exports ExtracTerre) : l'Observatoire les transmet à Obslide (« Table des graphiques »).
+  const sources={contracts:state.sfName?state.sfName+(state.sfSheet?` (feuille ${state.sfSheet})`:''):'',files:state.et.map(e=>e.name).filter(Boolean)};
+  return {type:'totalrecoll:operations',v:1,sentAt:new Date().toISOString(),minReliability:minRel(),skipped,buildings,sources};
 }
 function sendToObservatoire(){
   const w=observatoireWindow();
