@@ -17,7 +17,7 @@ const saveGeoFixes=()=>{ try{ localStorage.setItem('totalrecoll.geofixes',JSON.s
 // Confort d'été : bâtiments décochés (exclus des exports et des statistiques par zone), gardés d'une session à l'autre.
 try{ state.confortOff=new Set(JSON.parse(localStorage.getItem('totalrecoll.confortOff')||'[]')); }catch{ state.confortOff=new Set(); }
 const saveConfortOff=()=>{ try{ localStorage.setItem('totalrecoll.confortOff',JSON.stringify([...state.confortOff])); }catch{} };
-state.confortF={q:'',zone:'',min:'',hideOff:false};
+state.confortF={q:'',zone:'',min:'',max:'',hideOff:false};
 const saveDecisions=()=>{ try{ localStorage.setItem('totalrecoll.decisions',JSON.stringify(state.decisions)); }catch{} };
 
 /* ---------- Lecture des fichiers ---------- */
@@ -828,10 +828,13 @@ const confortSet=(keys,off)=>{ for(const k of keys) off?state.confortOff.add(k):
 $('confortQ').addEventListener('input',e=>{ state.confortF.q=e.target.value; renderConfort(); });
 $('confortZone').addEventListener('change',e=>{ state.confortF.zone=e.target.value; renderConfort(); });
 $('confortMin').addEventListener('input',e=>{ state.confortF.min=e.target.value; });
+$('confortMax').addEventListener('input',e=>{ state.confortF.max=e.target.value; });
 $('confortHideOff').addEventListener('change',e=>{ state.confortF.hideOff=e.target.checked; renderConfort(); });
 $('confortOffEmpty').addEventListener('click',()=>{ const ks=confortView().filter(x=>!dhNums(x).length).map(x=>x.key); confortSet(ks,true); toast(`${ks.length} bâtiment(s) sans DH décoché(s).`,'success'); });
 $('confortOffLow').addEventListener('click',()=>{ const m=Number(String(state.confortF.min).replace(',','.')); if(!(m>0)){ toast('Indiquez d’abord un DH minimum.','error'); $('confortMin').focus(); return; }
   const ks=confortView().filter(x=>dhNums(x).some(v=>v<m)).map(x=>x.key); confortSet(ks,true); toast(`${ks.length} bâtiment(s) avec un DH inférieur à ${m} décoché(s).`,'success'); });
+$('confortOffHigh').addEventListener('click',()=>{ const m=Number(String(state.confortF.max).replace(',','.')); if(!(m>0)){ toast('Indiquez d’abord un DH maximum.','error'); $('confortMax').focus(); return; }
+  const ks=confortView().filter(x=>dhNums(x).some(v=>v>m)).map(x=>x.key); confortSet(ks,true); toast(`${ks.length} bâtiment(s) avec un DH supérieur à ${m} décoché(s).`,'success'); });
 $('confortOnAll').addEventListener('click',()=>{ const ks=confortView(confortRows(),true).map(x=>x.key); const n=ks.filter(k=>state.confortOff.has(k)).length; confortSet(ks,false); toast(`${n} bâtiment(s) recoché(s).`,'success'); });
 $('confort').addEventListener('change',e=>{ const t=e.target;
   if(t.matches('[data-ck]')) confortSet([t.dataset.ck],!t.checked);

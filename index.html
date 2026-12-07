@@ -134,6 +134,8 @@
         <select id="confortZone" aria-label="Zone climatique"><option value="">Toutes les zones</option><option>H1a</option><option>H1b</option><option>H1c</option><option>H2a</option><option>H2b</option><option>H2c</option><option>H2d</option><option>H3</option></select>
         <label class="inline">DH minimum <input id="confortMin" type="number" min="0" step="1" inputmode="numeric"></label>
         <button class="btn small" id="confortOffLow" type="button">Décocher les DH inférieurs</button>
+        <label class="inline">DH maximum <input id="confortMax" type="number" min="0" step="1" inputmode="numeric"></label>
+        <button class="btn small" id="confortOffHigh" type="button">Décocher les DH supérieurs</button>
         <button class="btn small" id="confortOffEmpty" type="button">Décocher les DH vides</button>
         <button class="btn small" id="confortOnAll" type="button">Tout recocher</button>
         <label class="inline"><input id="confortHideOff" type="checkbox"> Masquer les décochés</label>
@@ -277,6 +279,6 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="newosb-bridge.js?v=6.66.0"></script>
-<script type="module" src="app.js?v=49"></script>
+<script type="module" src="app.js?v=50"></script>
 </body>
 </html>
